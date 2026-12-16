@@ -1052,9 +1052,9 @@ export component MainWindow inherits Window {
             spacing: 10px;
             HorizontalLayout {
                 spacing: 16px;
-                Field { label: "Start at (HH:MM)"; LineEdit { text <=> root.q-start; placeholder-text: "e.g. 02:00"; } }
-                Field { label: "Stop at (HH:MM, empty = when done)"; LineEdit { text <=> root.q-stop; } }
-                Field { label: "Only on (YYYY-MM-DD, empty = repeat)"; LineEdit { text <=> root.q-once; } }
+                Field { label: "Start at"; horizontal-stretch: 1; LineEdit { text <=> root.q-start; placeholder-text: "e.g. 02:00"; } }
+                Field { label: "Stop at"; horizontal-stretch: 1; LineEdit { text <=> root.q-stop; placeholder-text: "HH:MM or when done"; } }
+                Field { label: "Only on this date"; horizontal-stretch: 1; LineEdit { text <=> root.q-once; placeholder-text: "YYYY-MM-DD or repeat"; } }
             }
             Field {
                 label: "On these days (none = every day)";
