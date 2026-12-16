@@ -108,11 +108,11 @@
     "other": "Limit the speed of each of these {count} downloads."
   },
   "{what} in {count} seconds, because the queue finished.": {
-    "one": "{what} in {count} second, because the queue finished.",
+    "one": "{what} in {count} seconds, because the queue finished.",
     "other": "{what} in {count} seconds, because the queue finished."
   },
   "{what} in {count} seconds": {
-    "one": "{what} in {count} second",
+    "one": "{what} in {count} seconds",
     "other": "{what} in {count} seconds"
   }
 }

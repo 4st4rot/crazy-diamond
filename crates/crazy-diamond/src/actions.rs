@@ -607,16 +607,19 @@ pub fn retranslate() {
         return;
     }
     let use_trash = a.core.settings().general.use_trash;
-    PENDING.with(|slot| {
+    // Build the text inside the borrow and write the property after it ends: a callback that
+    // re-entered `set_pending` would otherwise hit a double borrow of `PENDING`.
+    let text = PENDING.with(|slot| {
         let pending = slot.borrow();
         let list = match &*pending {
             Pending::Delete { ids, .. } | Pending::Redownload(ids) | Pending::SpeedLimit(ids) => items(ids),
             _ => Vec::new(),
         };
-        if let Some(text) = dialog_text(&pending, &list, use_trash) {
-            m.set_d_text(text.into());
-        }
+        dialog_text(&pending, &list, use_trash)
     });
+    if let Some(text) = text {
+        m.set_d_text(text.into());
+    }
 }
 
 #[cfg(test)]
@@ -757,13 +760,15 @@ mod tests {
         crate::i18n::apply("en");
         assert_eq!(
             post_action_text(&PostAction::Lock, 1),
-            "The screen locks in 1 second, because the queue finished."
+            "The screen locks in 1 seconds, because the queue finished."
         );
         assert_eq!(
             post_action_text(&PostAction::Command("rm -rf /tmp/x".into()), 30),
             "The command runs in 30 seconds, because the queue finished."
         );
         assert_eq!(post_action_notice(&PostAction::Hibernate, 5), "The computer hibernates in 5 seconds");
+        // English keeps the plural for one second, as the source did; Russian still says «секунду».
+        assert_eq!(post_action_notice(&PostAction::Shutdown, 1), "The computer shuts down in 1 seconds");
     }
 
     /// A language change rebuilds the sentence of a dialog that is still open from the state it was
