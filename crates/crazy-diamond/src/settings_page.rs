@@ -443,6 +443,52 @@ mod tests {
         assert_eq!(section_index("Browser"), index);
     }
 
+    /// Every heading owns the fields filed under it. A section moved, duplicated, or a field put
+    /// under the wrong heading would show the fields — and the browser-status line, which keys off
+    /// `section_index("Browser")` — in the wrong card, so it must fail here.
+    #[test]
+    fn sections_agree_with_section_names() {
+        let _guard = crate::i18n::test_lock();
+        // The leading path segment (or action name) each heading owns.
+        let owned: &[(&str, &[&str])] = &[
+            ("General", &["general", "appearance"]),
+            ("Downloads", &["downloads"]),
+            ("Connection", &["connection"]),
+            ("Proxy", &["proxy"]),
+            ("Browser", &["capture", "connect-browsers"]),
+            ("Clipboard", &["clipboard"]),
+            ("Sounds", &["sounds", "test-sound"]),
+            ("Video", &["video", "update-ytdlp"]),
+            ("Grabber", &["grabber"]),
+            ("Antivirus", &["antivirus"]),
+            ("Hugging Face", &["huggingFace"]),
+            ("Automation", &["automation"]),
+            ("Backup", &["export-settings", "import-settings", "export-list", "import-list"]),
+        ];
+        assert_eq!(SECTIONS.len(), SECTION_NAMES.len(), "one slice per heading");
+        assert_eq!(owned.len(), SECTION_NAMES.len(), "one table row per heading");
+        for (i, name) in SECTION_NAMES.iter().enumerate() {
+            let Some((_, prefixes)) = owned.iter().find(|(n, _)| n == name) else {
+                panic!("no table row for section {name}")
+            };
+            assert!(!SECTIONS[i].is_empty(), "section {name} has no fields");
+            for d in SECTIONS[i] {
+                let head = d.path.split('.').next().unwrap_or_default();
+                assert!(prefixes.contains(&head), "section {name} holds {} from another section", d.path);
+            }
+        }
+        // The status line is drawn in the card at `section_index("Browser")`: that card must be
+        // the capture fields, not a heading that merely sits at the same place.
+        let browser = section_index("Browser");
+        assert!(browser >= 0, "Browser must be a settings section");
+        assert_eq!(SECTION_NAMES[browser as usize], "Browser");
+        assert!(
+            SECTIONS[browser as usize].iter().all(|d| d.path.starts_with("capture.") || d.path == "connect-browsers"),
+            "the Browser card holds non-browser fields"
+        );
+        crate::i18n::apply("en");
+    }
+
     /// Labels, help texts and choice labels are translated; the stored values are not.
     #[test]
     fn settings_labels_follow_current_language() {

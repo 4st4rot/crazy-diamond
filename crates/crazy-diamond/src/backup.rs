@@ -108,6 +108,12 @@ mod tests {
         assert_eq!(backup::added_text(2), "Добавлено 2 скачивания");
         // 5 is `many` in Russian: the form a bare `n % 10 == 1` rule would get wrong.
         assert_eq!(backup::added_text(5), "Добавлено 5 скачиваний");
+        // The tens and the teens turn on the modulo-100 clauses: 11 is `many` (a `n % 10 == 1`
+        // rule would say `one`), 12 is `many` (a `n % 10 in 2..=4` rule would say `few`), and 21
+        // is `one` (a bare `n == 1` rule would say `many`).
+        assert_eq!(backup::added_text(11), "Добавлено 11 скачиваний");
+        assert_eq!(backup::added_text(12), "Добавлено 12 скачиваний");
+        assert_eq!(backup::added_text(21), "Добавлено 21 скачивание");
         assert_eq!(crate::i18n::t("Settings imported"), "Настройки импортированы");
         crate::i18n::apply("en");
         assert_eq!(backup::added_text(2), "Added 2 downloads");
