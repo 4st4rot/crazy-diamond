@@ -594,14 +594,11 @@ fn placeholders(s: &str) -> BTreeSet<String> {
     found
 }
 
-/// Named placeholders, ignoring `{count}`: `tn` injects it itself, so a
-/// translation may legitimately leave the number out ("несколько файлов").
+/// Named placeholders, including `{count}`: `tn` substitutes the number into
+/// that slot, so a form that leaves `{count}` out silently drops the count.
 #[cfg(test)]
 fn named_placeholders(s: &str) -> BTreeSet<String> {
     placeholders(s)
-        .into_iter()
-        .filter(|name| name != "count")
-        .collect()
 }
 
 /// Positional placeholders of `s`: `{}` is numbered in order, `{N}` keeps `N`.
@@ -1080,7 +1077,7 @@ mod tests {
             "{problems:?}"
         );
 
-        // `{count}` is injected by `tn`, so a form may leave the number out.
+        // `tn` substitutes `{count}` into that slot, so dropping it must fail.
         let ru = catalog(json!({
             "{count} files of {total}": {
                 "one": "файл из {total}",
@@ -1089,7 +1086,26 @@ mod tests {
                 "other": "{count} файла из {total}"
             }
         }));
-        assert!(check_plural_key("{count} files of {total}", &en, &ru).is_empty());
+        let problems = check_plural_key("{count} files of {total}", &en, &ru);
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("one") && p.contains("ru.json") && p.contains("placeholders")),
+            "{problems:?}"
+        );
+        assert_eq!(problems.len(), 1, "{problems:?}");
+
+        // Every form carrying both placeholders is clean.
+        let ru = catalog(json!({
+            "{count} files of {total}": {
+                "one": "{count} файл из {total}",
+                "few": "{count} файла из {total}",
+                "many": "{count} файлов из {total}",
+                "other": "{count} файла из {total}"
+            }
+        }));
+        let problems = check_plural_key("{count} files of {total}", &en, &ru);
+        assert!(problems.is_empty(), "{problems:?}");
     }
 
     #[test]
