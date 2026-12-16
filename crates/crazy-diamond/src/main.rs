@@ -15,6 +15,7 @@ mod settings_page;
 mod sound;
 mod lists;
 mod grab;
+mod i18n;
 mod media_tools;
 mod models;
 mod mini;
