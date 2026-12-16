@@ -118,7 +118,7 @@ export component TorrentWindow inherits Window {
             PButton { text: @tr("Select none"); active: !root.loading; clicked => { root.all(false); } }
         }
         PickList { vertical-stretch: 1; rows: root.rows; toggle(i, b) => { root.toggle(i, b); } }
-        Caption { text: @tr("Save to"); }
+        Caption { text: @tr("SAVE TO"); }
         HorizontalLayout {
             spacing: 8px;
             LineEdit { text <=> root.folder; }

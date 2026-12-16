@@ -35,7 +35,7 @@ export component VideoWindow inherits Window {
         Text { text: root.video-title != "" ? root.video-title : @tr("Download video"); color: Theme.text; font-size: Theme.text-lg; font-weight: 700; overflow: elide; }
         Text { text: root.page-url; color: Theme.text-3; font-size: Theme.text-sm; overflow: elide; }
 
-        Caption { text: @tr("Quality"); }
+        Caption { text: @tr("QUALITY"); }
         Card {
             vertical-stretch: 1;
             if root.loading: HorizontalLayout {
@@ -63,9 +63,9 @@ export component VideoWindow inherits Window {
         }
         if root.info != "": Text { text: root.info; color: Theme.danger; wrap: word-wrap; font-size: Theme.text-sm; }
 
-        Caption { text: @tr("File name"); }
+        Caption { text: @tr("FILE NAME"); }
         LineEdit { text <=> root.file-name; placeholder-text: @tr("Name from the video's title"); }
-        Caption { text: @tr("Save to"); }
+        Caption { text: @tr("SAVE TO"); }
         HorizontalLayout {
             spacing: 8px;
             LineEdit { text <=> root.folder; placeholder-text: @tr("Default video folder"); }

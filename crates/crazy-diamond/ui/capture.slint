@@ -50,10 +50,10 @@ export component CaptureWindow inherits Window {
         Text { text: @tr("Download file"); color: Theme.text; font-size: Theme.text-lg; font-weight: 700; }
         Text { text: root.url; color: Theme.text-3; font-size: Theme.text-sm; overflow: elide; }
 
-        Caption { text: @tr("File name"); }
+        Caption { text: @tr("FILE NAME"); }
         LineEdit { text <=> root.file-name; vertical-stretch: 0; }
 
-        Caption { text: @tr("Save to"); }
+        Caption { text: @tr("SAVE TO"); }
         HorizontalLayout {
             spacing: 8px;
             LineEdit { text <=> root.folder; }
@@ -89,7 +89,7 @@ export component CaptureWindow inherits Window {
         }
         if root.zip-open: VerticalLayout {
             spacing: 6px;
-            Caption { text: root.zip-loading ? @tr("Reading the ZIP…") : @tr("Files in the ZIP: {}", root.zip-files.length); }
+            Caption { text: root.zip-loading ? @tr("Reading the ZIP…") : @tr("INSIDE THE ZIP ({} FILES)", root.zip-files.length); }
             if root.zip-info != "": Text { text: root.zip-info; color: Theme.text-2; wrap: word-wrap; font-size: Theme.text-sm; }
             Card {
                 height: 220px;
@@ -101,7 +101,7 @@ export component CaptureWindow inherits Window {
                         spacing: 8px;
                         Text { text: f.path; color: Theme.text-2; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; font-size: Theme.text-sm; }
                         Text { text: f.size; color: Theme.text-3; font-family: Theme.mono-font; font-size: Theme.text-sm; vertical-alignment: center; }
-                        if f.can-get: PButton { text: @tr("Get"); height: 24px; tip: @tr("Download just this file"); clicked => { root.get-file(f.index); } }
+                        if f.can-get: PButton { text: @tr("Get"); height: 24px; tip: @tr("Download just this file into the folder above"); clicked => { root.get-file(f.index); } }
                     }
                 }
             }
