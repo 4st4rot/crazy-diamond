@@ -110,6 +110,12 @@ mod platform {
             }
         });
     }
+
+    /// Test-only: whether a tray is running in this process.
+    #[cfg(test)]
+    pub fn tray_spawned() -> bool {
+        TRAY.with(|t| t.borrow().is_some())
+    }
 }
 
 #[cfg(windows)]
@@ -140,6 +146,12 @@ mod platform {
         if let Err(e) = build() {
             tracing::warn!("tray icon: {e}");
         }
+    }
+
+    /// Test-only: whether a tray icon is running in this process.
+    #[cfg(test)]
+    pub fn tray_spawned() -> bool {
+        TRAY.with(|t| t.borrow().is_some())
     }
 
     fn build() -> anyhow::Result<()> {
@@ -224,6 +236,11 @@ mod tests {
     /// nothing to refresh, and must not start one.
     #[test]
     fn reload_without_a_tray_is_a_no_op() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert!(!platform::tray_spawned(), "this test process starts no tray of its own");
         reload();
+        assert!(!platform::tray_spawned(), "a language change must not start a tray");
+        crate::i18n::apply("en");
     }
 }

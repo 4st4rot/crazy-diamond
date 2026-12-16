@@ -126,7 +126,8 @@ pub(crate) fn status_bar() {
     let a = app();
     let total = a.list.total_speed();
     let text = if total > 0 {
-        i18n::t_with("↓ {speed}/s", &[("speed", rows::bytes(total))])
+        // A technical unit: the same "/s" the rows show, not a catalog key.
+        format!("↓ {}/s", rows::bytes(total))
     } else {
         String::new()
     };
@@ -186,15 +187,24 @@ fn apply_inner(event: CoreEvent) {
         CoreEvent::VideoRequested(v) => windows::open_video(v),
         CoreEvent::Completed(item) => {
             a.list.upsert(&item);
-            a.main.set_message(format!("Finished {}", item.file_name).into());
+            a.main.set_message(
+                i18n::t_with("Finished {name}", &[("name", item.file_name.clone())]).into(),
+            );
             app::notify(&i18n::t("Download finished"), &item.file_name);
             lists::completed(&item);
             extract::on_completed(&item);
         }
         CoreEvent::Failed(item) => {
+            // The core stores the rendered error chain, so there is no `{e:#}` left to expand.
             let why = item.error.clone().unwrap_or_default();
             a.list.upsert(&item);
-            a.main.set_message(format!("Failed {}: {why}", item.file_name).into());
+            a.main.set_message(
+                i18n::t_with(
+                    "Failed {name}: {what}",
+                    &[("name", item.file_name.clone()), ("what", why.clone())],
+                )
+                .into(),
+            );
             app::notify(&i18n::t("Download failed"), &format!("{}\n{why}", item.file_name));
         }
         CoreEvent::QueueFinished { name, .. } => {

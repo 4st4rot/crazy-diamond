@@ -92,8 +92,9 @@ impl List {
     }
 
     /// The language changed: re-derive the text of every row and of the sidebar from the items
-    /// kept here, then rebuild. The view, the search text and the selection stay as they are; the
-    /// live speed and ETA of a running row survive until its next progress tick replaces them.
+    /// kept here, then rebuild. The view, the search text and the selection stay as they are.
+    /// Every live number and text of a running row survives until its next progress tick replaces
+    /// them, so a language change moves nothing but the words.
     pub fn relocalize(&self) {
         {
             let items = self.items.borrow();
@@ -103,8 +104,13 @@ impl List {
                 if let Some(prev) = rows.get(id)
                     && item.status.is_active()
                 {
+                    // The stored item only knows its last saved byte count: the bar, the size
+                    // text and the detail line come from the last progress tick.
+                    row.progress = prev.progress;
+                    row.size = prev.size.clone();
                     row.speed = prev.speed.clone();
                     row.eta = prev.eta.clone();
+                    row.status = prev.status.clone();
                 }
                 rows.insert(id.clone(), row);
             }
@@ -487,36 +493,36 @@ pub fn status_text(s: Status) -> String {
     }
 }
 
-/// A category's name as the sidebar and the rows show it. Built-in categories are translated by
-/// id — a category the user named "Video" keeps its own name; a built-in one under an id this
-/// version does not know falls back to its stored name as the source string.
+/// A category's name as the sidebar and the rows show it. A built-in category is translated only
+/// while it still carries the canonical name (the id and the stored name have to agree); once the
+/// user renames it, or when this version does not know the id, the stored name is shown as it is.
+/// An empty name stays empty: it is never used as a translation key.
 pub fn category_display_name(c: &Category) -> String {
     if !c.builtin {
         return c.name.clone();
     }
-    match c.id.as_str() {
-        "video" => i18n::t("Video"),
-        "music" => i18n::t("Music"),
-        "documents" => i18n::t("Documents"),
-        "programs" => i18n::t("Programs"),
-        "compressed" => i18n::t("Compressed"),
-        "images" => i18n::t("Images"),
-        "other" => i18n::t("Other"),
-        _ if c.name.is_empty() => String::new(),
-        _ => i18n::t(&c.name),
+    match (c.id.as_str(), c.name.as_str()) {
+        ("video", "Video") => i18n::t("Video"),
+        ("music", "Music") => i18n::t("Music"),
+        ("documents", "Documents") => i18n::t("Documents"),
+        ("programs", "Programs") => i18n::t("Programs"),
+        ("compressed", "Compressed") => i18n::t("Compressed"),
+        ("images", "Images") => i18n::t("Images"),
+        ("other", "Other") => i18n::t("Other"),
+        _ => c.name.clone(),
     }
 }
 
-/// A queue's name as the sidebar and the Queues page show it: the built-in one is translated, a
-/// queue the user named "Main queue" is not.
+/// A queue's name as the sidebar and the Queues page show it: the built-in one is translated only
+/// while it still carries the canonical name; a queue the user renamed, or one under an id this
+/// version does not know, is shown as stored.
 pub fn queue_display_name(q: &Queue) -> String {
     if !q.builtin {
         return q.name.clone();
     }
-    match q.id.as_str() {
-        "main" => i18n::t("Main queue"),
-        _ if q.name.is_empty() => String::new(),
-        _ => i18n::t(&q.name),
+    match (q.id.as_str(), q.name.as_str()) {
+        ("main", "Main queue") => i18n::t("Main queue"),
+        _ => q.name.clone(),
     }
 }
 
@@ -569,39 +575,51 @@ mod tests {
         assert_eq!(host("https://example.com/a.zip"), "example.com");
     }
 
-    /// Only built-in names are translated; the flag decides, not the text.
+    /// A built-in name is translated only while it is still the canonical one: a rename is the
+    /// user's and shows as stored, and a stored name is never used as a translation key.
     #[test]
-    fn builtin_names_translate_but_user_names_do_not() {
+    fn builtin_names_translate_only_until_renamed() {
         let _guard = crate::i18n::test_lock();
         crate::i18n::apply("ru");
-        let builtin = Category {
+        let video = Category {
             id: "video".into(),
             name: "Video".into(),
             icon: "cat-video".into(),
-            extensions: Vec::new(),
-            save_dir: None,
             builtin: true,
-            position: 0,
+            ..Category::default()
         };
-        let mut custom = builtin.clone();
-        custom.id = "x".into();
-        custom.builtin = false;
-        assert_eq!(category_display_name(&builtin), "Видео");
+        let main = Queue { id: "main".into(), name: "Main queue".into(), builtin: true, ..Queue::default() };
+        // 1. The canonical built-ins are translated.
+        assert_eq!(category_display_name(&video), "Видео");
+        assert_eq!(queue_display_name(&main), "Основная очередь");
+        // 2. A renamed built-in shows the name the user gave it, under the same id.
+        let renamed = Category { name: "Movies".into(), ..video.clone() };
+        assert_eq!(category_display_name(&renamed), "Movies");
+        let renamed_queue = Queue { name: "Night".into(), ..main.clone() };
+        assert_eq!(queue_display_name(&renamed_queue), "Night");
+        // 3. An id this version does not know shows the stored name, not a translation key.
+        let future = Category { id: "future".into(), ..video.clone() };
+        assert_eq!(category_display_name(&future), "Video");
+        let future_queue = Queue { id: "future".into(), ..main.clone() };
+        assert_eq!(queue_display_name(&future_queue), "Main queue");
+        // 4. A user item is never translated, even under the canonical name.
+        let custom = Category { id: "x".into(), builtin: false, ..video.clone() };
         assert_eq!(category_display_name(&custom), "Video");
-        let q_builtin = Queue { id: "q".into(), name: "Main queue".into(), builtin: true, ..Queue::default() };
-        let mut q_custom = q_builtin.clone();
-        q_custom.id = "u".into();
-        q_custom.builtin = false;
-        assert_eq!(queue_display_name(&q_builtin), "Основная очередь");
-        assert_eq!(queue_display_name(&q_custom), "Main queue");
+        let custom_queue = Queue { id: "u".into(), builtin: false, ..main.clone() };
+        assert_eq!(queue_display_name(&custom_queue), "Main queue");
+        // An empty stored name stays empty; it is never passed to `t`.
+        let unnamed = Category { name: String::new(), ..video.clone() };
+        assert_eq!(category_display_name(&unnamed), "");
+
         crate::i18n::apply("en");
-        assert_eq!(category_display_name(&builtin), "Video");
-        assert_eq!(queue_display_name(&q_builtin), "Main queue");
+        assert_eq!(category_display_name(&video), "Video");
+        assert_eq!(queue_display_name(&main), "Main queue");
+        assert_eq!(category_display_name(&renamed), "Movies");
     }
 
     /// A language change re-derives every shown string from the items kept in the list: the rows,
-    /// the sidebar labels, and the live speed/ETA of a running row, without duplicating rows or
-    /// losing the view, the search or the selection.
+    /// the sidebar labels, and nothing else — the live values of a running row stay put, and the
+    /// view, the search and the selection survive.
     #[test]
     fn relocalize_refreshes_rows_and_the_sidebar_in_place() {
         let _guard = crate::i18n::test_lock();
@@ -617,16 +635,37 @@ mod tests {
         let queue = Queue { id: "main".into(), name: "Main queue".into(), builtin: true, ..Queue::default() };
         list.set_categories(&[category]);
         list.set_queues(&[queue]);
-        let item = DownloadItem {
+        let running = DownloadItem {
             id: "a".into(),
             url: "https://example.com/a.mp4".into(),
             file_name: "a.mp4".into(),
             category: "video".into(),
             queue_id: Some("main".into()),
             status: Status::Downloading,
+            added_at: 20,
             ..DownloadItem::default()
         };
-        list.reset(&[item]);
+        let finished = DownloadItem {
+            id: "b".into(),
+            url: "https://example.com/aa.mp4".into(),
+            file_name: "aa.mp4".into(),
+            category: "video".into(),
+            queue_id: Some("main".into()),
+            status: Status::Completed,
+            added_at: 10,
+            ..DownloadItem::default()
+        };
+        // In the view, but not in the search.
+        let other = DownloadItem {
+            id: "c".into(),
+            url: "https://example.com/song.mp3".into(),
+            file_name: "song.mp3".into(),
+            category: "video".into(),
+            status: Status::Completed,
+            added_at: 5,
+            ..DownloadItem::default()
+        };
+        list.reset(&[running, finished, other]);
         // A live tick, as the core sends them while a download runs.
         list.progress(&Progress {
             id: "a".into(),
@@ -637,21 +676,29 @@ mod tests {
             eta_secs: Some(30),
             ..Progress::default()
         });
+        list.set_view("cat:video");
         list.click("a", false, false);
+        list.set_search("a.mp4");
+        assert_eq!(list.model().row_count(), 2, "the search hides the third item");
         assert_eq!(list.model().row_data(0).unwrap().status.as_str(), "Downloading");
         assert_eq!(list.model().row_data(0).unwrap().category.as_str(), "Video");
 
         crate::i18n::apply("ru");
         list.relocalize();
-        assert_eq!(list.model().row_count(), 1, "relocalize must not duplicate rows");
+        assert_eq!(list.model().row_count(), 2, "relocalize must not duplicate rows or drop the search");
+        assert_eq!(list.view(), "cat:video", "the view survives the language change");
+        assert_eq!(list.selection(), ["a"], "the selection survives the language change");
         let row = list.model().row_data(0).unwrap();
-        assert_eq!(row.status.as_str(), "Скачивание");
-        assert_eq!(row.category.as_str(), "Видео");
         assert_eq!(row.name.as_str(), "a.mp4");
+        assert_eq!(row.category.as_str(), "Видео");
+        assert_eq!(row.progress, 0.25, "a running row keeps its live progress");
+        assert_eq!(row.size.as_str(), "1.0 KB / 4.0 KB", "a running row keeps its live size text");
         assert_eq!(row.speed.as_str(), "2.0 KB/s", "a running row keeps its live speed");
         assert_eq!(row.eta.as_str(), "30s", "a running row keeps its live ETA");
+        assert_eq!(row.status.as_str(), "Downloading", "a running row keeps the text of its last tick");
         assert!(row.selected, "the selection survives the language change");
-        assert_eq!(list.selection(), ["a"]);
+        // A row that is not running is re-derived from its item, status label included.
+        assert_eq!(list.model().row_data(1).unwrap().status.as_str(), "Готово");
         assert_eq!(list.side_status.row_data(0).unwrap().label.as_str(), "Все скачивания");
         assert_eq!(list.side_status.row_data(3).unwrap().label.as_str(), "Корзина");
         assert_eq!(list.side_categories.row_data(0).unwrap().label.as_str(), "Видео");
@@ -660,9 +707,9 @@ mod tests {
         // Back to English: the same rows, in English again.
         crate::i18n::apply("en");
         list.relocalize();
-        assert_eq!(list.model().row_count(), 1);
-        assert_eq!(list.model().row_data(0).unwrap().status.as_str(), "Downloading");
+        assert_eq!(list.model().row_count(), 2);
         assert_eq!(list.model().row_data(0).unwrap().category.as_str(), "Video");
+        assert_eq!(list.model().row_data(1).unwrap().status.as_str(), "Complete");
         assert_eq!(list.side_status.row_data(0).unwrap().label.as_str(), "All downloads");
         assert_eq!(list.side_categories.row_data(0).unwrap().label.as_str(), "Video");
         assert_eq!(list.side_queues.row_data(0).unwrap().label.as_str(), "Main queue");

@@ -1546,7 +1546,6 @@
   "Automation": "Автоматизация",
   "Could not save the setting: {e}": "Не удалось сохранить настройку: {e}",
   "Nothing downloading": "Ничего не скачивается",
-  "↓ {speed}/s": "↓ {speed}/с",
   "Download finished": "Загрузка завершена",
   "Added to the list": "Добавлено в список",
   "Queue {name} finished": "Очередь {name} завершена",
@@ -1571,5 +1570,7 @@
   "Show Crazy Diamond": "Показать Crazy Diamond",
   "Resume all": "Возобновить все",
   "Pause all": "Приостановить все",
-  "Quit": "Выйти"
+  "Quit": "Выйти",
+  "Finished {name}": "Завершено: {name}",
+  "Failed {name}: {what}": "Сбой: {name} — {what}"
 }
