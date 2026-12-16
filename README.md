@@ -12,22 +12,49 @@ Plasma and other Linux desktops; on Windows it uses Slint's own renderer, so no 
 - **Same engine as upstream:** multi-connection segmented downloads with work stealing, crash-safe resume,
   queues and scheduler, categories, site grabber, yt-dlp/ffmpeg video, torrents (librqbit), HLS/DASH, FTP.
 
-> Status: early, but usable. Working so far: the download list with live progress, the
-> "Download file" dialog (name, folder, login), a details window (connection segments and speed
-> graph), the video picker (yt-dlp qualities, playlists), queues, the main settings, browser
-> capture through the upstream extension, a tray icon and desktop notifications.
+**Crazy Diamond is ready for your everyday downloads.** Paste a link and watch it fly, or let your browser
+hand files over for you. Here is what you get:
+
+- **Fast, dependable downloads.** Up to 32 connections per file, pause and resume, live speed graphs, and
+  downloads that pick up where they left off.
+- **Video and music.** Choose the quality you want, grab whole playlists, or save just the audio (yt-dlp).
+- **Torrents.** Pick the files you want before you start, then watch pieces and peers live.
+- **Many files at once.** Paste a list of links, use a numbered pattern, or let the website grabber find
+  every file on a site.
+- **Peek inside ZIPs** before downloading, and take only the files you need.
+- **Automatic extraction** of zip, 7z, rar, tar, cab and iso archives when they finish.
+- **Queues and schedules.** Download overnight, wake the computer, and have it sleep or shut down when done.
+- **Media tools.** Convert or shrink videos, songs and pictures, or pack files into a ZIP.
+- **Hugging Face models.** Search, pick files and download from inside the app.
+- **The little things.** Categories, search, statistics, a speed limiter, clipboard links, sounds,
+  notifications, a tray icon and a mini window.
+
+The project is young and growing quickly, so ideas and bug reports are very welcome:
+[open an issue](https://github.com/sxdot/crazy-diamond/issues) and help shape what comes next.
 
 ## Screenshots
 
-![The download list with a download in progress](docs/crazy-diamond/downloads.png)
+![The download list with several downloads in progress, categories and queues](docs/crazy-diamond/downloads.png)
 
-| Download file dialog | Details window |
+| Connections and speed, live | Look inside a ZIP before downloading |
 |---|---|
-| ![Download file dialog with the file name and folder](docs/crazy-diamond/download-dialog.png) | ![Details window with connections bar and speed graph](docs/crazy-diamond/details.png) |
+| ![Details window with the connections bar and speed graph](docs/crazy-diamond/details.png) | ![Download file window listing the files inside a ZIP](docs/crazy-diamond/download-file.png) |
 
-| Queues | Settings |
+| Pick a video quality | Choose files from a torrent |
 |---|---|
-| ![Queues page](docs/crazy-diamond/queues.png) | ![Settings page](docs/crazy-diamond/settings.png) |
+| ![Video window with a list of qualities](docs/crazy-diamond/video.png) | ![Torrent window with a list of files to pick from](docs/crazy-diamond/torrent.png) |
+
+| Website grabber | Media tools |
+|---|---|
+| ![Website grabber with the files found on a site](docs/crazy-diamond/grabber.png) | ![Media tools page with a finished conversion](docs/crazy-diamond/media-tools.png) |
+
+| Hugging Face models | Statistics |
+|---|---|
+| ![Hugging Face window with a model's files](docs/crazy-diamond/hugging-face.png) | ![Statistics page with a chart of the last 30 days](docs/crazy-diamond/statistics.png) |
+
+| Queues and schedules | Settings |
+|---|---|
+| ![Queues page with scheduled queues](docs/crazy-diamond/queues.png) | ![Settings page](docs/crazy-diamond/settings.png) |
 
 ## Layout
 
@@ -64,8 +91,8 @@ Keep `prism-native-host.exe` next to `crazy-diamond.exe`: it is the bridge to th
 ## Browser integration
 
 The browser extension is JavaScript by necessity and is not part of this repository. The upstream
-extension works with this app through `prism-native-host` once the native front end handles capture
-requests.
+extension works with this app through `prism-native-host`: use **Settings › Browser › Connect browsers**
+to link them.
 
 ## Credits and license
 
