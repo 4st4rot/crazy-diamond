@@ -118,5 +118,13 @@
   "{count} peers": {
     "one": "{count} peers",
     "other": "{count} peers"
+  },
+  "Added {count} downloads": {
+    "one": "Added {count} downloads",
+    "other": "Added {count} downloads"
+  },
+  "Added {count} model files to the Hugging Face queue": {
+    "one": "Added {count} model files to the Hugging Face queue",
+    "other": "Added {count} model files to the Hugging Face queue"
   }
 }

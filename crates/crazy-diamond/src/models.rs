@@ -8,6 +8,7 @@ use prism_core::huggingface::{AddModel, Hit, Repo};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::app::{app, pick_folder};
+use crate::i18n;
 use crate::rows::bytes;
 use crate::{ModelWindow, PickRow};
 
@@ -17,6 +18,8 @@ struct State {
     repo: Option<Repo>,
     checked: Vec<bool>,
     files: Rc<VecModel<PickRow>>,
+    /// The last search found nothing, so the window shows the "No models found" line.
+    no_models: bool,
 }
 
 thread_local! {
@@ -36,16 +39,48 @@ fn count(n: Option<u64>) -> String {
     }
 }
 
+/// How many of the model's files are picked and what they weigh.
+pub fn summary_text(files: usize, total: usize, size: u64) -> String {
+    i18n::t_with(
+        "{n} of {total} files · {size}",
+        &[("n", files.to_string()), ("total", total.to_string()), ("size", bytes(size))],
+    )
+}
+
+/// A search result: the model's id and its figures. The figures are numbers and one technical tag.
+fn hit_row(h: &Hit) -> PickRow {
+    PickRow {
+        checked: false,
+        name: h.id.as_str().into(),
+        detail: format!(
+            "{}↓ {} · ♥ {}{}",
+            h.pipeline_tag.as_ref().map(|t| format!("{t} · ")).unwrap_or_default(),
+            count(h.downloads),
+            count(h.likes),
+            if h.gguf { " · GGUF" } else { "" }
+        )
+        .into(),
+    }
+}
+
 fn summary(s: &State) {
     let Some(repo) = &s.repo else { return };
     let n = s.checked.iter().filter(|c| **c).count();
     let size: u64 = repo.files.iter().zip(&s.checked).filter(|(_, c)| **c).map(|(f, _)| f.size).sum();
-    s.window.set_summary(format!("{n} of {} files · {}", repo.files.len(), bytes(size)).into());
+    s.window.set_summary(summary_text(n, repo.files.len(), size).into());
 }
 
 fn show_repo(s: &mut State, repo: Repo) {
     let picked = &repo.suggestion.files;
     s.checked = repo.files.iter().map(|f| picked.is_empty() || picked.contains(&f.path)).collect();
+    s.no_models = false;
+    s.repo = Some(repo);
+    render_repo(s);
+}
+
+/// Put the stored model on screen: its name, its figures and its files with the ticks as they are.
+fn render_repo(s: &mut State) {
+    let Some(repo) = &s.repo else { return };
     let rows: Vec<PickRow> = repo
         .files
         .iter()
@@ -55,16 +90,15 @@ fn show_repo(s: &mut State, repo: Repo) {
     s.files.set_vec(rows);
     let w = &s.window;
     w.set_model_name(repo.id.as_str().into());
+    w.set_folder(repo.folder.as_str().into());
     let mut info = format!("↓ {} · ♥ {}", count(repo.downloads), count(repo.likes));
     if let Some(t) = &repo.pipeline_tag {
         info += &format!(" · {t}");
     }
     if repo.gated {
-        info += " · gated (needs an access token in Settings › Hugging Face)";
+        info += &i18n::t(" · gated (needs an access token in Settings › Hugging Face)");
     }
     w.set_model_info(info.into());
-    w.set_folder(repo.folder.as_str().into());
-    s.repo = Some(repo);
     summary(s);
 }
 
@@ -90,7 +124,10 @@ fn search() {
                     s.window.set_busy(false);
                     match r {
                         Ok(repo) => show_repo(s, repo),
-                        Err(e) => s.window.set_info(format!("{e:#}").into()),
+                        Err(e) => {
+                            s.no_models = false;
+                            s.window.set_info(format!("{e:#}").into());
+                        }
                     }
                 });
             });
@@ -101,29 +138,21 @@ fn search() {
                     s.window.set_busy(false);
                     match r {
                         Ok(hits) => {
-                            let rows: Vec<PickRow> = hits
-                                .iter()
-                                .map(|h| PickRow {
-                                    checked: false,
-                                    name: h.id.as_str().into(),
-                                    detail: format!(
-                                        "{}↓ {} · ♥ {}{}",
-                                        h.pipeline_tag.as_ref().map(|t| format!("{t} · ")).unwrap_or_default(),
-                                        count(h.downloads),
-                                        count(h.likes),
-                                        if h.gguf { " · GGUF" } else { "" }
-                                    )
-                                    .into(),
-                                })
-                                .collect();
+                            let rows: Vec<PickRow> = hits.iter().map(hit_row).collect();
                             if rows.is_empty() {
-                                s.window.set_info("No models found".into());
+                                s.no_models = true;
+                                s.window.set_info(i18n::t("No models found").into());
+                            } else {
+                                s.no_models = false;
                             }
                             s.window.set_hits(ModelRc::new(VecModel::from(rows)));
                             s.window.set_model_name("".into());
                             s.hits = hits;
                         }
-                        Err(e) => s.window.set_info(format!("{e:#}").into()),
+                        Err(e) => {
+                            s.no_models = false;
+                            s.window.set_info(format!("{e:#}").into());
+                        }
                     }
                 });
             });
@@ -191,11 +220,12 @@ pub fn open(source: &str) {
             };
             match app().core.hf_add(d) {
                 Ok(n) => {
-                    app().main.set_message(format!("Added {n} model files to the Hugging Face queue").into());
+                    let text = i18n::tn("Added {count} model files to the Hugging Face queue", n as i64, &[]);
+                    app().main.set_message(text.into());
                     close();
                 }
                 Err(e) => {
-                    with(|s| s.window.set_info(format!("Could not add: {e:#}").into()));
+                    with(|s| s.window.set_info(i18n::t_with("Could not add: {e}", &[("e", format!("{e:#}"))]).into()));
                 }
             }
         });
@@ -205,7 +235,14 @@ pub fn open(source: &str) {
             slint::CloseRequestResponse::HideWindow
         });
         STATE.with(|s| {
-            *s.borrow_mut() = Some(State { window: w, hits: Vec::new(), repo: None, checked: Vec::new(), files })
+            *s.borrow_mut() = Some(State {
+                window: w,
+                hits: Vec::new(),
+                repo: None,
+                checked: Vec::new(),
+                files,
+                no_models: false,
+            })
         });
     }
     with(|s| {
@@ -222,5 +259,36 @@ pub fn open(source: &str) {
 fn close() {
     if let Some(s) = STATE.with(|s| s.borrow_mut().take()) {
         let _ = s.window.hide();
+    }
+}
+
+/// The language changed: the open window's summary, its figures' words and an empty search's line
+/// are built again from what the window keeps. The hits' figures and the core's errors are not
+/// words of this module, so they stay as they are.
+pub fn retranslate() {
+    with(|s| {
+        if s.repo.is_some() {
+            render_repo(s);
+        } else if s.no_models {
+            s.window.set_info(i18n::t("No models found").into());
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The model window's summary and the grabber's finished line follow the language.
+    #[test]
+    fn model_and_grab_summary_follow_language() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert!(summary_text(3, 10, 2048).starts_with("3 из 10 файлов · "));
+        assert!(crate::grab::finished_text(2, 10, false).starts_with("Готово."));
+        assert!(crate::grab::finished_text(2, 10, true).starts_with("Остановлено."));
+        crate::i18n::apply("en");
+        assert!(summary_text(3, 10, 2048).starts_with("3 of 10 files · "));
+        assert!(crate::grab::finished_text(2, 10, false).starts_with("Done."));
     }
 }

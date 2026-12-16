@@ -156,4 +156,8 @@ pub fn retranslate() {
     crate::status_bar();
     crate::actions::retranslate();
     crate::windows::retranslate();
+    crate::lists::retranslate();
+    crate::models::retranslate();
+    crate::grab::retranslate();
+    crate::media_tools::retranslate();
 }

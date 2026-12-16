@@ -11,11 +11,35 @@ use prism_torrent::{TorrentMeta, TorrentSource};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::app::{app, later, pick_folder};
+use crate::i18n;
 use crate::rows::bytes;
 use crate::{BatchWindow, PickRow, TorrentWindow};
 
 fn say(msg: String) {
     app().main.set_message(msg.into());
+}
+
+/// The note that a batch took some links: the count with the word that follows it.
+pub fn added_text(count: usize) -> String {
+    i18n::tn("Added {count} downloads", count as i64, &[])
+}
+
+/// A window's title: the two titles this app stores itself are translated while they still read as
+/// created (`rows::category_display_name`'s rule); a title from a page or the user is shown as it is.
+fn heading_text(title: &str) -> String {
+    match title {
+        "" | "Download links" => i18n::t("Download links"),
+        "Links from clipboard" => i18n::t("Links from clipboard"),
+        other => other.to_string(),
+    }
+}
+
+/// How many of the files are picked and what they weigh.
+fn picked_text(n: usize, total: usize, size: u64) -> String {
+    i18n::t_with(
+        "{n} of {total} files · {size}",
+        &[("n", n.to_string()), ("total", total.to_string()), ("size", bytes(size))],
+    )
 }
 
 // ---------------------------------------------------------------- batch
@@ -71,8 +95,15 @@ fn refill(b: &mut Batch) {
 fn summary(b: &Batch) {
     let n = b.checked.iter().filter(|c| **c).count();
     let size: u64 = b.info.entries.iter().zip(&b.checked).filter(|(_, c)| **c).filter_map(|(e, _)| e.size).sum();
-    let size = if size > 0 { format!(" · {}", bytes(size)) } else { String::new() };
-    b.window.set_summary(format!("{n} of {} selected{size}", b.info.entries.len()).into());
+    let mut text = i18n::tn(
+        "{count} of {total} selected",
+        n as i64,
+        &[("total", b.info.entries.len().to_string())],
+    );
+    if size > 0 {
+        text += &format!(" · {}", bytes(size));
+    }
+    b.window.set_summary(text.into());
 }
 
 pub fn open_batch(info: BatchInfo) {
@@ -85,7 +116,7 @@ pub fn open_batch(info: BatchInfo) {
         Err(e) => return tracing::error!("batch window: {e}"),
     };
     let a = app();
-    w.set_heading(if info.title.is_empty() { "Download links".into() } else { info.title.as_str().into() });
+    w.set_heading(heading_text(&info.title).into());
     let queues = a.core.queues();
     w.set_queues(ModelRc::new(VecModel::from(
         queues.iter().map(|q| SharedString::from(q.name.as_str())).collect::<Vec<_>>(),
@@ -192,8 +223,8 @@ fn confirm_batch(id: &str, mode: Option<StartMode>) {
         return;
     }
     match app().core.confirm_batch(decision) {
-        Ok(items) => say(format!("Added {} downloads", items.len())),
-        Err(e) => say(format!("Could not add the links: {e:#}")),
+        Ok(items) => say(added_text(items.len())),
+        Err(e) => say(i18n::t_with("Could not add the links: {e}", &[("e", format!("{e:#}"))])),
     }
     close_batch(id);
 }
@@ -212,7 +243,7 @@ pub fn batch_from_text(text: &str) {
     if one_line && text.contains('[') {
         match a.core.batch_from_pattern(text) {
             Ok(_) => {} // BatchRequested opens the window
-            Err(e) => say(format!("Could not read the pattern: {e:#}")),
+            Err(e) => say(i18n::t_with("Could not read the pattern: {e}", &[("e", format!("{e:#}"))])),
         }
         return;
     }
@@ -223,8 +254,9 @@ pub fn batch_from_text(text: &str) {
         .map(|u| BatchEntry { url: u.to_string(), ..BatchEntry::default() })
         .collect();
     if entries.is_empty() {
-        return say("No links found in that text".into());
+        return say(i18n::t("No links found in that text"));
     }
+    // The core stores this title as it is; the window translates it while it still reads so.
     a.core.open_batch("Download links".into(), None, entries);
 }
 
@@ -234,6 +266,8 @@ struct Torrent {
     window: TorrentWindow,
     source: TorrentSource,
     meta: Option<TorrentMeta>,
+    /// The core's own words when the file list could not be read, kept so it can be said again.
+    error: Option<String>,
     checked: Vec<bool>,
     model: Rc<VecModel<PickRow>>,
 }
@@ -251,7 +285,12 @@ fn torrent_summary(t: &Torrent) {
     let Some(meta) = &t.meta else { return };
     let n = t.checked.iter().filter(|c| **c).count();
     let size: u64 = meta.files.iter().zip(&t.checked).filter(|(_, c)| **c).map(|(f, _)| f.size).sum();
-    t.window.set_summary(format!("{n} of {} files · {}", meta.files.len(), bytes(size)).into());
+    t.window.set_summary(picked_text(n, meta.files.len(), size).into());
+}
+
+/// The line for a torrent whose file list could not be read, around the core's own words.
+fn unread_text(e: &str) -> String {
+    i18n::t_with("Could not read the torrent: {e}", &[("e", e.to_string())])
 }
 
 /// Open the torrent window for a magnet link or the path of a .torrent file.
@@ -264,7 +303,12 @@ pub fn open_torrent(source_text: &str) {
         let path = source_text.strip_prefix("file://").unwrap_or(source_text);
         match std::fs::read(path) {
             Ok(b) => TorrentSource::File(b),
-            Err(e) => return say(format!("Could not read {path}: {e}")),
+            Err(e) => {
+                return say(i18n::t_with(
+                    "Could not read {path}: {e}",
+                    &[("path", path.to_string()), ("e", e.to_string())],
+                ));
+            }
         }
     };
     let w = match TorrentWindow::new() {
@@ -326,7 +370,17 @@ pub fn open_torrent(source_text: &str) {
         return tracing::error!("show torrent window: {e}");
     }
     TORRENTS.with(|t| {
-        t.borrow_mut().insert(id, Torrent { window: w, source: source.clone(), meta: None, checked: Vec::new(), model })
+        t.borrow_mut().insert(
+            id,
+            Torrent {
+                window: w,
+                source: source.clone(),
+                meta: None,
+                error: None,
+                checked: Vec::new(),
+                model,
+            },
+        )
     });
 
     // Fetch the file list (a magnet needs the swarm for that).
@@ -347,9 +401,14 @@ pub fn open_torrent(source_text: &str) {
                         t.checked = vec![true; rows.len()];
                         t.model.set_vec(rows);
                         t.meta = Some(meta);
+                        t.error = None;
                         torrent_summary(t);
                     }
-                    Err(e) => t.window.set_info(format!("Could not read the torrent: {e:#}").into()),
+                    Err(e) => {
+                        let e = format!("{e:#}");
+                        t.window.set_info(unread_text(&e).into());
+                        t.error = Some(e);
+                    }
                 }
             });
         });
@@ -380,8 +439,8 @@ fn confirm_torrent(id: u64, mode: StartMode) {
         return;
     };
     match result {
-        Ok(item) => say(format!("Added {}", item.file_name)),
-        Err(e) => say(format!("Could not add the torrent: {e:#}")),
+        Ok(item) => say(i18n::t_with("Added {name}", &[("name", item.file_name)])),
+        Err(e) => say(i18n::t_with("Could not add the torrent: {e}", &[("e", format!("{e:#}"))])),
     }
     close_torrent(id);
 }
@@ -396,7 +455,8 @@ fn close_torrent(id: u64) {
 pub fn pick_torrent_file() {
     let a = app();
     a.rt.spawn(async move {
-        let Some(file) = rfd::AsyncFileDialog::new().add_filter("Torrent", &["torrent"]).pick_file().await else {
+        let dialog = rfd::AsyncFileDialog::new().add_filter(i18n::t("Torrent"), &["torrent"]);
+        let Some(file) = dialog.pick_file().await else {
             return;
         };
         let path = file.path().display().to_string();
@@ -406,8 +466,33 @@ pub fn pick_torrent_file() {
 
 // ---------------------------------------------------------------- download complete
 
+/// One "Download complete" window and the facts its line is built from, so a language change can
+/// say the line again without asking the list for the item.
+struct Complete {
+    window: crate::CompleteWindow,
+    /// The bytes the download weighs.
+    size: u64,
+    /// The seconds it took, when both ends of it are known.
+    took: Option<u64>,
+}
+
 thread_local! {
-    static COMPLETE: RefCell<Vec<crate::CompleteWindow>> = RefCell::default();
+    static COMPLETE: RefCell<Vec<Complete>> = RefCell::default();
+}
+
+/// The line under a finished download's name: its size, how long it took and the average speed.
+fn complete_info(size: u64, took: Option<u64>) -> String {
+    match took {
+        Some(t) if t > 0 => format!(
+            "{} · {}",
+            bytes(size),
+            i18n::t_with(
+                "finished in {duration} · average {speed}",
+                &[("duration", crate::rows::eta(t)), ("speed", bytes(size / t))],
+            ),
+        ),
+        _ => bytes(size),
+    }
 }
 
 /// Whether the main window is on screen (not hidden in the tray, not minimized).
@@ -431,11 +516,7 @@ pub fn completed(item: &prism_core::model::DownloadItem) {
     w.set_path(path.display().to_string().into());
     let size = item.size.unwrap_or(item.downloaded);
     let took = item.finished_at.zip(item.last_try_at).map(|(b, a)| (b - a).max(0) as u64 / 1000);
-    let info = match took {
-        Some(t) if t > 0 => format!("{} · finished in {} · average {}/s", bytes(size), crate::rows::eta(t), bytes(size / t)),
-        _ => bytes(size),
-    };
-    w.set_info(info.into());
+    w.set_info(complete_info(size, took).into());
     w.set_is_zip(path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")));
     let id = item.id.clone();
     let weak = w.as_weak();
@@ -445,7 +526,7 @@ pub fn completed(item: &prism_core::model::DownloadItem) {
                 let _ = app().core.update_settings(&serde_json::json!({"general": {"showCompletionDialog": false}}));
             }
             let _ = w.hide();
-            later(move || COMPLETE.with(|c| c.borrow_mut().retain(|x| x.window().is_visible())));
+            later(move || COMPLETE.with(|c| c.borrow_mut().retain(|x| x.window.window().is_visible())));
         }
     };
     let (c1, c2, c3, c4) = (close.clone(), close.clone(), close.clone(), close.clone());
@@ -470,16 +551,16 @@ pub fn completed(item: &prism_core::model::DownloadItem) {
             let msg = match prism_core::unzip::extract_zip(&p) {
                 Ok(dir) => {
                     crate::app::open_folder(&dir);
-                    format!("Extracted to {}", dir.display())
+                    i18n::t_with("Extracted to {path}", &[("path", dir.display().to_string())])
                 }
-                Err(e) => format!("Could not extract: {e:#}"),
+                Err(e) => i18n::t_with("Could not extract: {e}", &[("e", format!("{e:#}"))]),
             };
             let _ = slint::invoke_from_event_loop(move || say(msg));
         });
         c3();
     });
     let p = path.display().to_string();
-    w.on_copy_path(move || crate::actions::copy_text(p.clone(), "Path copied"));
+    w.on_copy_path(move || crate::actions::copy_text(p.clone(), i18n::t("Path copied")));
     w.on_close(move || c4());
     let c5 = close;
     w.window().on_close_requested(move || {
@@ -487,6 +568,56 @@ pub fn completed(item: &prism_core::model::DownloadItem) {
         slint::CloseRequestResponse::HideWindow
     });
     if w.show().is_ok() {
-        COMPLETE.with(|c| c.borrow_mut().push(w));
+        COMPLETE.with(|c| c.borrow_mut().push(Complete { window: w, size, took }));
+    }
+}
+
+/// The language changed: the batch, torrent and "Download complete" windows keep what their lines
+/// are made of, so the lines are built again in the new language. Nothing is shown, hidden, closed
+/// or asked of the core again.
+pub fn retranslate() {
+    BATCHES.with(|b| {
+        for batch in b.borrow_mut().values_mut() {
+            batch.window.set_heading(heading_text(&batch.info.title).into());
+            refill(batch);
+        }
+    });
+    TORRENTS.with(|t| {
+        for torrent in t.borrow_mut().values_mut() {
+            if let Some(e) = &torrent.error {
+                torrent.window.set_info(unread_text(e).into());
+            }
+            torrent_summary(torrent);
+        }
+    });
+    COMPLETE.with(|c| {
+        for window in c.borrow().iter() {
+            window.window.set_info(complete_info(window.size, window.took).into());
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The batch window's heading is translated while it still holds the title the app stores; a
+    /// title that came from elsewhere is shown as it is.
+    #[test]
+    fn batch_torrent_complete_texts_follow_language() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert_eq!(added_text(1), "Добавлено 1 скачивание");
+        assert_eq!(added_text(2), "Добавлено 2 скачивания");
+        assert_eq!(added_text(5), "Добавлено 5 скачиваний");
+        assert_eq!(heading_text(""), "Скачать ссылки");
+        assert_eq!(heading_text("Download links"), "Скачать ссылки");
+        assert_eq!(heading_text("Links from clipboard"), "Ссылки из буфера обмена");
+        assert_eq!(heading_text("My own title"), "My own title");
+        assert_eq!(picked_text(3, 10, 2048), "3 из 10 файлов · 2.0 KB");
+        crate::i18n::apply("en");
+        assert_eq!(added_text(2), "Added 2 downloads");
+        assert_eq!(heading_text("Download links"), "Download links");
+        assert_eq!(picked_text(3, 10, 2048), "3 of 10 files · 2.0 KB");
     }
 }
