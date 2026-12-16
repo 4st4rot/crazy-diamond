@@ -243,3 +243,7 @@ fn clipboard_urls(urls: Vec<String>) {
         a.core.open_batch("Links from clipboard".into(), None, entries);
     }
 }
+
+#[cfg(test)]
+#[path = "../build_utils/po.rs"]
+mod po;
