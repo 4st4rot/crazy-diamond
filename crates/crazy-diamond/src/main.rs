@@ -121,23 +121,27 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn status_bar() {
+/// The status bar, once a second: running downloads, total speed, free space.
+pub(crate) fn status_bar() {
     let a = app();
     let total = a.list.total_speed();
-    let text = if total > 0 { format!("↓ {}/s", rows::bytes(total)) } else { String::new() };
+    let text = if total > 0 {
+        i18n::t_with("↓ {speed}/s", &[("speed", rows::bytes(total))])
+    } else {
+        String::new()
+    };
     a.main.set_total_speed(text.clone().into());
     let active = a.list.active_count();
     a.main.set_status_text(
         match active {
-            0 => "Nothing downloading".to_string(),
-            1 => "1 downloading".to_string(),
-            n => format!("{n} downloading"),
+            0 => i18n::t("Nothing downloading"),
+            n => i18n::tn("{count} downloading", n as i64, &[]),
         }
         .into(),
     );
     let dir = a.core.settings().downloads.default_dir.clone();
     let free = prism_core::platform::available_space(&dir)
-        .map(|b| format!("{} free", rows::bytes(b)))
+        .map(|b| i18n::t_with("{size} free", &[("size", rows::bytes(b))]))
         .unwrap_or_default();
     a.main.set_free_space(free.into());
     mini::update(&text, active);
@@ -183,7 +187,7 @@ fn apply_inner(event: CoreEvent) {
         CoreEvent::Completed(item) => {
             a.list.upsert(&item);
             a.main.set_message(format!("Finished {}", item.file_name).into());
-            app::notify("Download finished", &item.file_name);
+            app::notify(&i18n::t("Download finished"), &item.file_name);
             lists::completed(&item);
             extract::on_completed(&item);
         }
@@ -191,10 +195,10 @@ fn apply_inner(event: CoreEvent) {
             let why = item.error.clone().unwrap_or_default();
             a.list.upsert(&item);
             a.main.set_message(format!("Failed {}: {why}", item.file_name).into());
-            app::notify("Download failed", &format!("{}\n{why}", item.file_name));
+            app::notify(&i18n::t("Download failed"), &format!("{}\n{why}", item.file_name));
         }
         CoreEvent::QueueFinished { name, .. } => {
-            a.main.set_message(format!("Queue {name} finished").into());
+            a.main.set_message(i18n::t_with("Queue {name} finished", &[("name", name)]).into());
         }
         CoreEvent::BatchRequested(info) => lists::open_batch(info),
         CoreEvent::Grabber { project_id, event } => grab::event(&project_id, event),
@@ -210,7 +214,13 @@ fn apply_inner(event: CoreEvent) {
         }
         CoreEvent::Notify { title, body } => app::notify(&title, &body),
         CoreEvent::LeftToBrowser { host } => {
-            a.main.set_message(format!("{host} only lets the browser download this file; it carries on there").into());
+            a.main.set_message(
+                i18n::t_with(
+                    "{host} only lets the browser download this file; it carries on there",
+                    &[("host", host)],
+                )
+                .into(),
+            );
         }
         CoreEvent::ClipboardUrls(urls) => clipboard_urls(urls),
         CoreEvent::PostActionPending { action, seconds } => actions::post_action_pending(&action, seconds),
@@ -237,7 +247,7 @@ fn clipboard_urls(urls: Vec<String>) {
                 if items.len() > 3 {
                     names.push("…");
                 }
-                app::notify("Added to the list", &names.join("\n"));
+                app::notify(&i18n::t("Added to the list"), &names.join("\n"));
             }
             Ok(_) => {}
             Err(e) => tracing::error!("could not add the copied links: {e:#}"),

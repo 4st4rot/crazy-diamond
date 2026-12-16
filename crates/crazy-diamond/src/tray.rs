@@ -2,6 +2,7 @@
 //! panels). Windows: a notification-area icon. Both offer the same menu.
 
 use crate::app::app;
+use crate::i18n;
 
 fn on_ui(f: impl FnOnce() + Send + 'static) {
     let _ = slint::invoke_from_event_loop(f);
@@ -13,6 +14,11 @@ fn quit() {
     });
 }
 
+/// The menu's four labels, in the current language: show, resume all, pause all, quit.
+fn menu_labels() -> [String; 4] {
+    [i18n::t("Show Crazy Diamond"), i18n::t("Resume all"), i18n::t("Pause all"), i18n::t("Quit")]
+}
+
 pub fn spawn() {
     if app().core.settings().general.hide_tray_icon {
         return;
@@ -20,10 +26,23 @@ pub fn spawn() {
     platform::spawn();
 }
 
+/// The language changed: re-read the menu. A tray that was never spawned (hidden, or a session
+/// without one) has nothing to refresh.
+pub fn reload() {
+    platform::reload();
+}
+
 #[cfg(target_os = "linux")]
 mod platform {
-    use super::{on_ui, quit, rgba_to_argb, tray_icons};
+    use std::cell::RefCell;
+
+    use super::{menu_labels, on_ui, quit, rgba_to_argb, tray_icons};
     use crate::app::{app, show_main};
+
+    thread_local! {
+        // The running tray service (UI thread), so the menu can be re-read after a language change.
+        static TRAY: RefCell<Option<ksni::Handle<Tray>>> = const { RefCell::new(None) };
+    }
 
     struct Tray;
 
@@ -51,33 +70,45 @@ mod platform {
 
         fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
             use ksni::menu::StandardItem;
+            let labels = menu_labels();
             vec![
                 StandardItem {
-                    label: "Show Crazy Diamond".into(),
+                    label: labels[0].clone(),
                     activate: Box::new(|_| on_ui(show_main)),
                     ..Default::default()
                 }
                 .into(),
                 StandardItem {
-                    label: "Resume all".into(),
+                    label: labels[1].clone(),
                     activate: Box::new(|_| on_ui(|| app().core.resume_all())),
                     ..Default::default()
                 }
                 .into(),
                 StandardItem {
-                    label: "Pause all".into(),
+                    label: labels[2].clone(),
                     activate: Box::new(|_| on_ui(|| app().core.pause_all())),
                     ..Default::default()
                 }
                 .into(),
                 ksni::MenuItem::Separator,
-                StandardItem { label: "Quit".into(), activate: Box::new(|_| quit()), ..Default::default() }.into(),
+                StandardItem { label: labels[3].clone(), activate: Box::new(|_| quit()), ..Default::default() }.into(),
             ]
         }
     }
 
     pub fn spawn() {
-        ksni::TrayService::new(Tray).spawn();
+        let service = ksni::TrayService::new(Tray);
+        // Keep the handle so a language change updates this tray instead of spawning another one.
+        TRAY.with(|t| *t.borrow_mut() = Some(service.handle()));
+        service.spawn();
+    }
+
+    pub fn reload() {
+        TRAY.with(|t| {
+            if let Some(handle) = t.borrow().as_ref() {
+                handle.update(|_| {});
+            }
+        });
     }
 }
 
@@ -88,7 +119,7 @@ mod platform {
     use tray_icon::menu::{IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
     use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-    use super::{on_ui, quit, tray_icons};
+    use super::{menu_labels, on_ui, quit, tray_icons};
     use crate::app::{app, show_main};
 
     thread_local! {
@@ -102,11 +133,21 @@ mod platform {
         }
     }
 
+    /// The menu labels are baked into the native menu items, so rebuild the icon. Nothing to do
+    /// when the tray was never spawned.
+    pub fn reload() {
+        let Some(_) = TRAY.with(|t| t.borrow_mut().take()) else { return };
+        if let Err(e) = build() {
+            tracing::warn!("tray icon: {e}");
+        }
+    }
+
     fn build() -> anyhow::Result<()> {
-        let show = MenuItem::new("Show Crazy Diamond", true, None);
-        let resume = MenuItem::new("Resume all", true, None);
-        let pause = MenuItem::new("Pause all", true, None);
-        let exit = MenuItem::new("Quit", true, None);
+        let labels = menu_labels();
+        let show = MenuItem::new(&labels[0], true, None);
+        let resume = MenuItem::new(&labels[1], true, None);
+        let pause = MenuItem::new(&labels[2], true, None);
+        let exit = MenuItem::new(&labels[3], true, None);
         let menu = Menu::new();
         let separator = PredefinedMenuItem::separator();
         menu.append_items(&[&show as &dyn IsMenuItem, &resume, &pause, &separator, &exit])?;
@@ -167,5 +208,22 @@ mod tests {
             assert_eq!(rgba.len() as i32, size * size * 4);
         }
         assert_eq!(rgba_to_argb(&[1, 2, 3, 4]), [4, 1, 2, 3]);
+    }
+
+    /// The menu is words too: it follows the language, and "Crazy Diamond" stays as it is.
+    #[test]
+    fn tray_menu_follows_current_language() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert_eq!(menu_labels(), ["Показать Crazy Diamond", "Возобновить все", "Приостановить все", "Выйти"]);
+        crate::i18n::apply("en");
+        assert_eq!(menu_labels(), ["Show Crazy Diamond", "Resume all", "Pause all", "Quit"]);
+    }
+
+    /// A tray that was never spawned (hidden in the settings, or no tray in the session) has
+    /// nothing to refresh, and must not start one.
+    #[test]
+    fn reload_without_a_tray_is_a_no_op() {
+        reload();
     }
 }

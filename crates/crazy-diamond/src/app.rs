@@ -124,4 +124,8 @@ pub fn show_main() {
 /// Later modules add their own hooks here (list rows, status bar, …).
 pub fn retranslate() {
     crate::settings_page::relabel();
+    crate::pages::reload_queues();
+    app().list.relocalize();
+    crate::tray::reload();
+    crate::status_bar();
 }
