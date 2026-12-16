@@ -480,6 +480,8 @@ component SettingsPage inherits HorizontalLayout {
     in property <[SettingField]> fields;
     in-out property <int> section;
     in property <string> browser-status;
+    // Index of the Browser section, so the status line does not key off translated text.
+    in property <int> browser-section: -1;
     callback show(int);
     callback set-bool(int, bool);
     callback set-int(int, int);
@@ -508,7 +510,7 @@ component SettingsPage inherits HorizontalLayout {
                 spacing: 14px;
                 alignment: LayoutAlignment.start;
                 Text { text: root.sections[root.section]; color: Theme.text; font-size: Theme.text-lg; font-weight: 700; }
-                if root.sections[root.section] == "Browser": Text {
+                if root.section == root.browser-section: Text {
                     text: root.browser-status;
                     color: Theme.text-3;
                     wrap: word-wrap;
@@ -598,6 +600,7 @@ export component MainWindow inherits Window {
     in property <[SettingField]> settings-fields;
     in-out property <int> settings-section;
     in property <string> browser-status;
+    in property <int> settings-browser-section: -1;
 
     // The open dialog: "", "delete", "properties", "refresh-url", "speed-limit", "category",
     // "redownload".
@@ -856,6 +859,7 @@ export component MainWindow inherits Window {
                     fields: root.settings-fields;
                     section <=> root.settings-section;
                     browser-status: root.browser-status;
+                    browser-section: root.settings-browser-section;
                     show(n) => { root.settings-show(n); }
                     set-bool(i, b) => { root.setting-bool(i, b); }
                     set-int(i, v) => { root.setting-int(i, v); }

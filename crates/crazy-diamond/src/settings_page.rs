@@ -297,6 +297,12 @@ fn section_labels() -> Vec<SharedString> {
     SECTION_NAMES.iter().map(|s| i18n::t(s).into()).collect()
 }
 
+/// The position of `name` in [`SECTION_NAMES`], or -1 when there is no such section. A pure lookup:
+/// never translate the name, and never key UI logic off translated text.
+pub fn section_index(name: &str) -> i32 {
+    SECTION_NAMES.iter().position(|s| *s == name).map_or(-1, |n| n as i32)
+}
+
 /// Show a section (index into [`SECTION_NAMES`]).
 pub fn show_section(n: usize) {
     let a = app();
@@ -350,6 +356,8 @@ fn save(path: &str, value: Value) {
 pub fn wire(main: &MainWindow) {
     main.set_settings_sections(ModelRc::new(VecModel::from(section_labels())));
     main.set_settings_fields(ModelRc::from(app().settings_page.model.clone()));
+    // The index never changes with the language, so it is set once here and not in `relabel`.
+    main.set_settings_browser_section(section_index("Browser"));
     main.on_settings_show(|n| show_section(n as usize));
     main.on_setting_bool(|i, b| {
         if let Some(d) = def(i) {
@@ -419,6 +427,20 @@ mod tests {
         assert_eq!(labels, ["System default", "English", "Русский"]);
         // The list is written out for the translation check below; it must stay the runtime's.
         assert_eq!(choices, crate::i18n::LANGUAGES);
+    }
+
+    /// The browser-status line keys off the section index, not the (translated) label.
+    #[test]
+    fn browser_section_index_is_language_independent() {
+        let _guard = crate::i18n::test_lock();
+        let index = section_index("Browser");
+        assert!(index >= 0, "Browser must be a settings section");
+        assert_eq!(SECTION_NAMES[index as usize], "Browser");
+        assert_eq!(section_index("No such section"), -1);
+        crate::i18n::apply("ru");
+        assert_eq!(section_index("Browser"), index);
+        crate::i18n::apply("en");
+        assert_eq!(section_index("Browser"), index);
     }
 
     /// Labels, help texts and choice labels are translated; the stored values are not.
