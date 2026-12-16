@@ -1589,7 +1589,7 @@
   "Checking the link…": "Проверяем ссылку…",
   "A file with this name is already there; a new name will be used.": "Файл с таким именем уже есть — будет выбрано новое имя.",
   "Look inside the ZIP": "Посмотреть содержимое ZIP",
-  "Reading the ZIP…": "Чтение ZIP…",
+  "READING THE ZIP…": "Чтение ZIP…",
   "INSIDE THE ZIP ({} FILES)": "Файлов в ZIP: {}",
   "Get": "Скачать",
   "Download just this file into the folder above": "Скачать только этот файл в папку выше",

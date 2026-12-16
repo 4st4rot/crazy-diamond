@@ -89,7 +89,7 @@ export component CaptureWindow inherits Window {
         }
         if root.zip-open: VerticalLayout {
             spacing: 6px;
-            Caption { text: root.zip-loading ? @tr("Reading the ZIP…") : @tr("INSIDE THE ZIP ({} FILES)", root.zip-files.length); }
+            Caption { text: root.zip-loading ? @tr("READING THE ZIP…") : @tr("INSIDE THE ZIP ({} FILES)", root.zip-files.length); }
             if root.zip-info != "": Text { text: root.zip-info; color: Theme.text-2; wrap: word-wrap; font-size: Theme.text-sm; }
             Card {
                 height: 220px;
