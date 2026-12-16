@@ -11,6 +11,7 @@ fn main() {
     let translations_dir = manifest_dir.join("translations");
 
     println!("cargo:rerun-if-changed=translations");
+    println!("cargo:rerun-if-changed=build_utils/po.rs");
     if translations_dir.is_dir() {
         let mut catalogs: Vec<PathBuf> = fs::read_dir(&translations_dir)
             .expect("read translations directory")
