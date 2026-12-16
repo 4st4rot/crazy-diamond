@@ -48,7 +48,7 @@ export component CompleteWindow inherits Window {
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
             spacing: 8px;
-            CheckBox { text: @tr("Don’t show again"); checked <=> root.dont-show; }
+            CheckBox { text: @tr("Don't show again"); checked <=> root.dont-show; }
             Rectangle { horizontal-stretch: 1; }
             PButton { text: @tr("Close"); clicked => { root.close(); } }
             PButton { icon: "\u{f07c}"; text: @tr("Open folder"); clicked => { root.reveal(); } }
