@@ -12,7 +12,7 @@ use prism_core::settings::ConflictAction;
 use serde_json::{Value, json};
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel};
 
-use crate::app::{CaptureState, VideoState, app, later, open_folder, pick_folder};
+use crate::app::{CaptureState, VideoState, ZipInfo, app, later, open_folder, pick_folder};
 use crate::i18n;
 use crate::rows;
 use crate::{CaptureWindow, DetailsWindow, MainWindow, Segment, VideoChoice, VideoWindow};
@@ -95,6 +95,7 @@ pub fn open_capture(info: CaptureInfo) {
         w.set_zip_open(true);
         w.set_zip_loading(true);
         let (core, i, weak) = (app().core.clone(), zi.clone(), zweak.clone());
+        let said = zi.clone();
         app().rt.spawn(async move {
             let r = core.zip_contents(&i).await;
             let _ = weak.upgrade_in_event_loop(move |w| {
@@ -112,7 +113,7 @@ pub fn open_capture(info: CaptureInfo) {
                             .collect();
                         w.set_zip_files(ModelRc::new(VecModel::from(rows)));
                     }
-                    Err(e) => w.set_zip_info(e.to_string().into()),
+                    Err(e) => set_zip_info(&said, ZipInfo::Raw(e.to_string())),
                 }
             });
         });
@@ -122,15 +123,14 @@ pub fn open_capture(info: CaptureInfo) {
     w.on_get_file(move |index| {
         let Some(w) = zweak.upgrade() else { return };
         let dir = std::path::PathBuf::from(w.get_folder().trim());
-        w.set_zip_info(i18n::t("Getting the file…").into());
+        set_zip_info(&zi, ZipInfo::Loading);
         let (core, i, weak) = (app().core.clone(), zi.clone(), zweak.clone());
+        let said = zi.clone();
         app().rt.spawn(async move {
             let r = core.extract_zip_file(&i, index as u32, &dir).await;
-            let _ = weak.upgrade_in_event_loop(move |w| {
-                w.set_zip_info(match r {
-                    Ok(p) => i18n::t_with("Saved {path}", &[("path", p.display().to_string())]),
-                    Err(e) => i18n::t_with("Could not get the file: {e}", &[("e", e.to_string())]),
-                }.into());
+            let _ = weak.upgrade_in_event_loop(move |_w| match r {
+                Ok(p) => set_zip_info(&said, ZipInfo::Saved(p)),
+                Err(e) => set_zip_info(&said, ZipInfo::Failed(e.to_string())),
             });
         });
     });
@@ -155,6 +155,7 @@ pub fn open_capture(info: CaptureInfo) {
             shown_name: info.file_name.clone(),
             shown_dir: info.save_dir.display().to_string(),
             info,
+            zip_info: ZipInfo::None,
         },
     );
 }
@@ -186,6 +187,27 @@ fn fill_capture(w: &CaptureWindow, info: &CaptureInfo) {
     w.set_probing(info.probing);
     w.set_needs_auth(info.needs_auth);
     w.set_exists(info.exists);
+}
+
+/// The "Download file" window's archive line, in the language in force. A path and the core's
+/// error wording are not translated.
+fn zip_info_text(info: &ZipInfo) -> String {
+    match info {
+        ZipInfo::None => String::new(),
+        ZipInfo::Loading => i18n::t("Getting the file…"),
+        ZipInfo::Saved(path) => i18n::t_with("Saved {path}", &[("path", path.display().to_string())]),
+        ZipInfo::Failed(e) => i18n::t_with("Could not get the file: {e}", &[("e", e.clone())]),
+        ZipInfo::Raw(text) => text.clone(),
+    }
+}
+
+/// Store the archive line and show it. A window that is already gone is ignored.
+fn set_zip_info(id: &str, info: ZipInfo) {
+    let a = app();
+    let mut captures = a.captures.borrow_mut();
+    let Some(st) = captures.get_mut(id) else { return };
+    st.zip_info = info;
+    st.window.set_zip_info(zip_info_text(&st.zip_info).into());
 }
 
 /// The size line of the "Download file" window: the size, whether the server can resume the file,
@@ -679,11 +701,7 @@ fn download_video(id: &str) {
     };
     match a.core.confirm_video(decision) {
         Ok(items) => {
-            let added = i18n::t_with(
-                "Added {count} video download(s)",
-                &[("count", items.len().to_string())],
-            );
-            a.main.set_message(added.into());
+            a.main.set_message(added_text(items.len()).into());
             close_video(id);
         }
         Err(e) => {
@@ -703,6 +721,11 @@ fn close_video(id: &str) {
     }
 }
 
+/// The note a video download leaves in the main window's message area.
+fn added_text(count: usize) -> String {
+    i18n::t_with("Added {count} video download(s)", &[("count", count.to_string())])
+}
+
 /// The language changed: re-fill the texts of the windows of this module that are open, from the
 /// state each of them keeps. Nothing is shown, hidden or closed, and nothing is asked of the
 /// network again.
@@ -711,6 +734,7 @@ pub fn retranslate() {
     // "Download file": the stored probe holds every text the window shows.
     for st in a.captures.borrow().values() {
         fill_capture(&st.window, &st.info);
+        st.window.set_zip_info(zip_info_text(&st.zip_info).into());
     }
     // Details: `refresh_details` renders from the core's last state and closes a window whose item
     // is gone, so it must run without a borrow of the map held here, and only for an item that is
@@ -831,6 +855,54 @@ mod tests {
         assert_eq!(capture_size_text(&sized), "1.5 KB", "a byte count is never translated");
         crate::i18n::apply("en");
         assert_eq!(capture_size_text(&unknown), "Size unknown · can't be resumed · already in your list");
+    }
+
+    /// The "Download file" window's archive line is stored as state and rendered when it is
+    /// shown, so the same outcome says itself again in either language; a path and the core's own
+    /// wording stay as they are.
+    #[test]
+    fn stored_zip_line_renders_in_either_language() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("en");
+        assert_eq!(zip_info_text(&ZipInfo::None), "");
+        assert_eq!(zip_info_text(&ZipInfo::Loading), "Getting the file…");
+        assert_eq!(
+            zip_info_text(&ZipInfo::Saved(PathBuf::from("/tmp/a.zip"))),
+            "Saved /tmp/a.zip"
+        );
+        assert_eq!(
+            zip_info_text(&ZipInfo::Failed("no space".into())),
+            "Could not get the file: no space"
+        );
+        assert_eq!(zip_info_text(&ZipInfo::Raw("zip said no".into())), "zip said no");
+        assert_eq!(added_text(3), "Added 3 video download(s)");
+
+        crate::i18n::apply("ru");
+        assert_eq!(zip_info_text(&ZipInfo::None), "");
+        assert_eq!(zip_info_text(&ZipInfo::Loading), "Получение файла…");
+        assert_eq!(
+            zip_info_text(&ZipInfo::Saved(PathBuf::from("/tmp/a.zip"))),
+            "Сохранено: /tmp/a.zip",
+            "a path is never translated"
+        );
+        assert_eq!(
+            zip_info_text(&ZipInfo::Failed("no space".into())),
+            "Не удалось получить файл: no space",
+            "the core's wording is never translated"
+        );
+        assert_eq!(
+            zip_info_text(&ZipInfo::Raw("zip said no".into())),
+            "zip said no",
+            "the core's own listing error is never translated"
+        );
+        assert_eq!(added_text(3), "Добавлено видеозаписей: 3");
+
+        crate::i18n::apply("en");
+        assert_eq!(zip_info_text(&ZipInfo::Loading), "Getting the file…");
+        assert_eq!(
+            zip_info_text(&ZipInfo::Saved(PathBuf::from("/tmp/a.zip"))),
+            "Saved /tmp/a.zip"
+        );
     }
 
     /// A video window's texts and choices come from the state the probe left behind, so a stored

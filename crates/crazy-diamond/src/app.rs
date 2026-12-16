@@ -2,6 +2,7 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -29,6 +30,21 @@ pub struct VideoState {
     pub error: Option<String>,
 }
 
+/// The last thing the "Download file" window said about extracting one file from the archive,
+/// kept so a language change can say it again without asking the core.
+pub enum ZipInfo {
+    /// Nothing has been asked of the archive.
+    None,
+    /// The extraction is under way.
+    Loading,
+    /// The file was written to this path.
+    Saved(PathBuf),
+    /// The extraction failed; the text is the core's own wording and is never translated.
+    Failed(String),
+    /// Listing the archive failed; likewise the core's own wording.
+    Raw(String),
+}
+
 /// An open "Download file" window, the name it last filled in (kept if the user edited it), and
 /// the last probe, whose texts the window shows.
 pub struct CaptureState {
@@ -36,6 +52,7 @@ pub struct CaptureState {
     pub shown_name: String,
     pub shown_dir: String,
     pub info: CaptureInfo,
+    pub zip_info: ZipInfo,
 }
 
 pub struct App {
