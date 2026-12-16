@@ -114,5 +114,9 @@
   "{what} in {count} seconds": {
     "one": "{what} in {count} seconds",
     "other": "{what} in {count} seconds"
+  },
+  "{count} peers": {
+    "one": "{count} peers",
+    "other": "{count} peers"
   }
 }

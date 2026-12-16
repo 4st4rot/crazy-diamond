@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
+use prism_core::events::CaptureInfo;
 use prism_core::manager::Core;
 use slint::{ComponentHandle, VecModel};
 
@@ -17,16 +18,24 @@ pub struct VideoState {
     pub page_url: String,
     /// The probe's JSON (`kind` video or playlist).
     pub probe: Option<serde_json::Value>,
-    /// The choices shown, in order.
+    /// The choices shown, in order: what a download picks from.
     pub choices: Vec<serde_json::Value>,
     pub preselected: Option<String>,
+    /// The title shown: the probe's, else the page's.
+    pub title: String,
+    /// A playlist probe's video count; `None` for a single video or a failed probe.
+    pub playlist_videos: Option<usize>,
+    /// Why the probe failed, as the core reported it.
+    pub error: Option<String>,
 }
 
-/// An open "Download file" window and the name it last filled in (kept if the user edited it).
+/// An open "Download file" window, the name it last filled in (kept if the user edited it), and
+/// the last probe, whose texts the window shows.
 pub struct CaptureState {
     pub window: CaptureWindow,
     pub shown_name: String,
     pub shown_dir: String,
+    pub info: CaptureInfo,
 }
 
 pub struct App {
@@ -129,4 +138,5 @@ pub fn retranslate() {
     crate::tray::reload();
     crate::status_bar();
     crate::actions::retranslate();
+    crate::windows::retranslate();
 }

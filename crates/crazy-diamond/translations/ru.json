@@ -1757,5 +1757,21 @@
     "few": "{what} через {count} секунды",
     "many": "{what} через {count} секунд",
     "other": "{what} через {count} секунды"
-  }
+  },
+  "Getting the file…": "Получение файла…",
+  "Saved {path}": "Сохранено: {path}",
+  "Could not get the file: {e}": "Не удалось получить файл: {e}",
+  "Size unknown": "Размер неизвестен",
+  " · can't be resumed": " · нельзя продолжить",
+  " · already in your list": " · уже в вашем списке",
+  "Getting the torrent's details…": "Получение сведений о торренте…",
+  "{count} peers": {
+    "one": "{count} пир",
+    "few": "{count} пира",
+    "many": "{count} пиров",
+    "other": "{count} пира"
+  },
+  "Could not read this video: {e}": "Не удалось прочитать это видео: {e}",
+  "{title} ({count} videos)": "{title} ({count} видео)",
+  "Added {count} video download(s)": "Добавлено видеозаписей: {count}"
 }
