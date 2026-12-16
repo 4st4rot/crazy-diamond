@@ -594,10 +594,14 @@ fn placeholders(s: &str) -> BTreeSet<String> {
     found
 }
 
-/// Named placeholders, including the `{count}` that `tn` injects itself.
+/// Named placeholders, ignoring `{count}`: `tn` injects it itself, so a
+/// translation may legitimately leave the number out ("несколько файлов").
 #[cfg(test)]
 fn named_placeholders(s: &str) -> BTreeSet<String> {
     placeholders(s)
+        .into_iter()
+        .filter(|name| name != "count")
+        .collect()
 }
 
 /// Positional placeholders of `s`: `{}` is numbered in order, `{N}` keeps `N`.
@@ -1055,23 +1059,37 @@ mod tests {
     #[test]
     fn validator_flags_placeholders_dropped_from_a_plural_form() {
         let en = catalog(json!({
-            "{count} files": { "one": "{count} file", "other": "{count} files" }
-        }));
-        let ru = catalog(json!({
-            "{count} files": {
-                "one": "файл",
-                "few": "{count} файла",
-                "many": "{count} файлов",
-                "other": "{count} файла"
+            "{count} files of {total}": {
+                "one": "{count} file of {total}",
+                "other": "{count} files of {total}"
             }
         }));
-        let problems = check_plural_key("{count} files", &en, &ru);
+        let ru = catalog(json!({
+            "{count} files of {total}": {
+                "one": "{count} файл",
+                "few": "{count} файла из {total}",
+                "many": "{count} файлов из {total}",
+                "other": "{count} файла из {total}"
+            }
+        }));
+        let problems = check_plural_key("{count} files of {total}", &en, &ru);
         assert!(
             problems
                 .iter()
                 .any(|p| p.contains("one") && p.contains("ru.json") && p.contains("placeholders")),
             "{problems:?}"
         );
+
+        // `{count}` is injected by `tn`, so a form may leave the number out.
+        let ru = catalog(json!({
+            "{count} files of {total}": {
+                "one": "файл из {total}",
+                "few": "{count} файла из {total}",
+                "many": "{count} файлов из {total}",
+                "other": "{count} файла из {total}"
+            }
+        }));
+        assert!(check_plural_key("{count} files of {total}", &en, &ru).is_empty());
     }
 
     #[test]
