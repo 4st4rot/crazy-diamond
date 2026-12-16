@@ -35,6 +35,8 @@ export global Theme {
 
 export component PButton inherits Rectangle {
     in property <string> text;
+    // A private-use icon glyph, drawn in its own slot before the label.
+    in property <string> icon: "";
     in property <bool> primary: false;
     in property <bool> danger: false;
     in property <bool> active: true;
@@ -44,7 +46,7 @@ export component PButton inherits Rectangle {
     accessible-role: button;
     accessible-label: root.tip != "" ? root.tip : root.text;
 
-    min-width: label.preferred-width + 24px;
+    min-width: content.preferred-width;
     height: 30px;
     border-radius: Theme.radius-md;
     border-width: root.primary ? 0px : 1px;
@@ -54,14 +56,24 @@ export component PButton inherits Rectangle {
         : (touch.has-hover ? Theme.overlay : Theme.raised);
     animate background { duration: 120ms; }
 
-    label := Text {
-        width: parent.width;
-        height: parent.height;
-        text: root.text;
-        font-size: Theme.text-base;
-        color: !root.active ? Theme.text-disabled : root.danger ? Theme.danger : root.primary ? #ffffff : Theme.text;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    content := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: root.icon != "" && root.text != "" ? 6px : 0px;
+        alignment: center;
+        if root.icon != "": Text {
+            text: root.icon;
+            font-size: Theme.text-base;
+            color: !root.active ? Theme.text-disabled : root.danger ? Theme.danger : root.primary ? #ffffff : Theme.text;
+            vertical-alignment: center;
+        }
+        label := Text {
+            text: root.text;
+            font-size: Theme.text-base;
+            color: !root.active ? Theme.text-disabled : root.danger ? Theme.danger : root.primary ? #ffffff : Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
     touch := TouchArea {
         enabled: root.active;

@@ -5,7 +5,7 @@ import { PickRow } from "batch.slint";
 // Hugging Face: search for a model or paste its link, then pick its files.
 export component ModelWindow inherits Window {
     default-font-family: Theme.ui-font;
-    title: "Hugging Face models · Crazy Diamond";
+    title: @tr("Hugging Face models · Crazy Diamond");
     icon: @image-url("icon.svg");
     preferred-width: 760px;
     preferred-height: 600px;
@@ -36,10 +36,10 @@ export component ModelWindow inherits Window {
         spacing: 10px;
         HorizontalLayout {
             spacing: 8px;
-            LineEdit { placeholder-text: "Search models, or paste a huggingface.co link"; text <=> root.query; accepted => { root.search(); } }
-            PButton { text: "\u{f002}  Search"; primary: true; active: root.query != "" && !root.busy; clicked => { root.search(); } }
+            LineEdit { placeholder-text: @tr("Search models, or paste a huggingface.co link"); text <=> root.query; accepted => { root.search(); } }
+            PButton { icon: "\u{f002}"; text: @tr("Search"); primary: true; active: root.query != "" && !root.busy; clicked => { root.search(); } }
         }
-        if root.busy: Text { text: "Asking Hugging Face…"; color: Theme.accent; }
+        if root.busy: Text { text: @tr("Asking Hugging Face…"); color: Theme.accent; }
         if root.info != "": Text { text: root.info; color: Theme.danger; wrap: word-wrap; }
         if root.model-name == "": Card {
             vertical-stretch: 1;
@@ -62,7 +62,7 @@ export component ModelWindow inherits Window {
             spacing: 8px;
             HorizontalLayout {
                 spacing: 8px;
-                PButton { text: "\u{f060}"; tip: "Back to results"; clicked => { root.back(); } }
+                PButton { icon: "\u{f060}"; tip: @tr("Back to results"); clicked => { root.back(); } }
                 VerticalLayout {
                     horizontal-stretch: 1;
                     Text { text: root.model-name; color: Theme.text; font-size: Theme.text-lg; font-weight: 700; overflow: elide; }
@@ -84,18 +84,18 @@ export component ModelWindow inherits Window {
                     }
                 }
             }
-            Caption { text: "SAVE TO"; }
+            Caption { text: @tr("Save to"); }
             HorizontalLayout {
                 spacing: 8px;
                 LineEdit { text <=> root.folder; }
-                PButton { text: "Browse…"; clicked => { root.browse(); } }
+                PButton { text: @tr("Browse…"); clicked => { root.browse(); } }
             }
         }
         HorizontalLayout {
             alignment: LayoutAlignment.end;
             spacing: 8px;
-            PButton { text: "Close"; clicked => { root.cancel(); } }
-            if root.model-name != "": PButton { text: "Download"; primary: true; clicked => { root.download(); } }
+            PButton { text: @tr("Close"); clicked => { root.cancel(); } }
+            if root.model-name != "": PButton { text: @tr("Download"); primary: true; clicked => { root.download(); } }
         }
     }
 }

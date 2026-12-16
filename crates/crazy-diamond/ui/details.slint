@@ -27,7 +27,7 @@ export struct PeerRow {
 
 export component DetailsWindow inherits Window {
     default-font-family: Theme.ui-font;
-    title: "Details · Crazy Diamond";
+    title: @tr("Details · Crazy Diamond");
     icon: @image-url("icon.svg");
     preferred-width: 640px;
     preferred-height: 520px;
@@ -72,17 +72,17 @@ export component DetailsWindow inherits Window {
 
         HorizontalLayout {
             spacing: 24px;
-            Stat { label: "STATUS"; value: root.status; mono: false; }
-            Stat { label: "DOWNLOADED"; value: root.size-text; }
-            Stat { label: "SPEED"; value: root.speed-text; }
-            Stat { label: "TIME LEFT"; value: root.eta-text; }
-            Stat { label: "CONNECTIONS"; value: root.connections-text; }
+            Stat { label: @tr("Status"); value: root.status; mono: false; }
+            Stat { label: @tr("Downloaded"); value: root.size-text; }
+            Stat { label: @tr("Speed"); value: root.speed-text; }
+            Stat { label: @tr("Time left"); value: root.eta-text; }
+            Stat { label: @tr("Connections"); value: root.connections-text; }
         }
         PProgress { value: root.progress; tone: root.tone; height: 6px; }
         if root.error != "": Text { text: root.error; color: Theme.danger; wrap: word-wrap; }
 
         if root.is-torrent: HorizontalLayout {
-            Caption { text: "PIECES"; horizontal-stretch: 1; }
+            Caption { text: @tr("Pieces"); horizontal-stretch: 1; }
             Caption { text: root.pieces-text; font-family: Theme.mono-font; }
         }
         if root.is-torrent: Rectangle {
@@ -98,7 +98,7 @@ export component DetailsWindow inherits Window {
                 opacity: v;
             }
         }
-        if root.is-torrent: Caption { text: "PEERS (" + root.peers.length + ")"; }
+        if root.is-torrent: Caption { text: @tr("Peers: {}", root.peers.length); }
         if root.is-torrent: Card {
             height: 120px;
             ListView {
@@ -114,7 +114,7 @@ export component DetailsWindow inherits Window {
                 }
             }
         }
-        if !root.is-torrent: Caption { text: "CONNECTIONS"; }
+        if !root.is-torrent: Caption { text: @tr("Connections"); }
         if !root.is-torrent: Rectangle {
             height: 22px;
             border-radius: 4px;
@@ -138,7 +138,7 @@ export component DetailsWindow inherits Window {
         }
 
         HorizontalLayout {
-            Caption { text: "SPEED"; horizontal-stretch: 1; }
+            Caption { text: @tr("Speed"); horizontal-stretch: 1; }
             Caption { text: root.graph-max; font-family: Theme.mono-font; }
         }
         Card {
@@ -158,15 +158,15 @@ export component DetailsWindow inherits Window {
                 stroke-width: 2px;
             }
         }
-        Text { text: "Saved in " + root.folder; color: Theme.text-3; font-size: Theme.text-sm; overflow: elide; }
+        Text { text: @tr("Saved in {}", root.folder); color: Theme.text-3; font-size: Theme.text-sm; overflow: elide; }
 
         HorizontalLayout {
             alignment: LayoutAlignment.end;
             spacing: 8px;
-            PButton { text: "Open folder"; clicked => { root.open-folder(); } }
-            if root.can-start: PButton { text: "Resume"; primary: true; clicked => { root.start(); } }
-            if root.can-pause: PButton { text: "Pause"; clicked => { root.pause(); } }
-            PButton { text: "Close"; clicked => { root.close(); } }
+            PButton { text: @tr("Open folder"); clicked => { root.open-folder(); } }
+            if root.can-start: PButton { text: @tr("Resume"); primary: true; clicked => { root.start(); } }
+            if root.can-pause: PButton { text: @tr("Pause"); clicked => { root.pause(); } }
+            PButton { text: @tr("Close"); clicked => { root.close(); } }
         }
     }
 }
