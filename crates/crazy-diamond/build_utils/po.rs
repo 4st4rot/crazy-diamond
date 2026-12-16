@@ -17,6 +17,14 @@ pub fn escape_po(text: &str) -> String {
     out
 }
 
+/// The plural rule gettext needs for a language, so Slint never falls back to its `n != 1` default.
+fn plural_forms(language: &str) -> &'static str {
+    match language {
+        "ru" => "nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);",
+        _ => "nplurals=2; plural=(n != 1);",
+    }
+}
+
 pub fn render_po(
     language: &str,
     entries: &BTreeMap<String, Value>,
@@ -26,6 +34,7 @@ pub fn render_po(
     out.push_str("msgstr \"\"\n");
     out.push_str("\"Content-Type: text/plain; charset=UTF-8\\n\"\n");
     out.push_str(&format!("\"Language: {}\\n\"\n", escape_po(language)));
+    out.push_str(&format!("\"Plural-Forms: {}\\n\"\n", escape_po(plural_forms(language))));
     out.push('\n');
 
     for (key, value) in entries {
@@ -93,5 +102,19 @@ mod tests {
         let mut nulls = BTreeMap::new();
         nulls.insert("bad".to_string(), Value::Null);
         assert!(render_po("ru", &nulls).is_err());
+    }
+
+    #[test]
+    fn header_declares_the_plural_rule_of_the_language() {
+        let entries = BTreeMap::new();
+        let ru = render_po("ru", &entries).expect("render PO");
+        assert!(ru.contains("\"Plural-Forms: nplurals=3;"), "{ru}");
+        let en = render_po("en", &entries).expect("render PO");
+        assert!(
+            en.contains("\"Plural-Forms: nplurals=2; plural=(n != 1);\\n\""),
+            "{en}"
+        );
+        let other = render_po("de", &entries).expect("render PO");
+        assert!(other.contains("nplurals=2; plural=(n != 1);"), "{other}");
     }
 }

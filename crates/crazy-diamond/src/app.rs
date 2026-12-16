@@ -160,4 +160,6 @@ pub fn retranslate() {
     crate::models::retranslate();
     crate::grab::retranslate();
     crate::media_tools::retranslate();
+    crate::statistics::retranslate();
+    crate::mini::retranslate();
 }

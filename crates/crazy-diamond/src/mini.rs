@@ -7,6 +7,7 @@ use slint::ComponentHandle;
 
 use crate::MiniWindow;
 use crate::app::app;
+use crate::i18n;
 
 thread_local! {
     static MINI: RefCell<Option<MiniWindow>> = const { RefCell::new(None) };
@@ -33,6 +34,15 @@ pub fn toggle() {
     MINI.with(|m| *m.borrow_mut() = Some(w));
 }
 
+/// The line under the progress bar: how much is downloading, with the Russian agreement.
+pub fn status_text(active: usize) -> String {
+    if active == 0 {
+        i18n::t("Nothing downloading")
+    } else {
+        i18n::tn("{count} downloading", active as i64, &[])
+    }
+}
+
 /// Once a second, from the status bar timer.
 pub fn update(speed: &str, active: usize) {
     MINI.with(|m| {
@@ -48,10 +58,36 @@ pub fn update(speed: &str, active: usize) {
             }
         }
         w.set_progress(if total > 0 { done as f32 / total as f32 } else { 0.0 });
-        w.set_status(match active {
-            0 => "Nothing downloading".to_string(),
-            1 => "1 downloading".to_string(),
-            n => format!("{n} downloading"),
-        }.into());
+        w.set_status(status_text(active).into());
     });
+}
+
+/// The language changed: the status line of an open mini window is said again. The speed and the
+/// progress are numbers and stay as they are.
+pub fn retranslate() {
+    let active = app().list.active_count();
+    MINI.with(|m| {
+        if let Some(w) = m.borrow().as_ref() {
+            w.set_status(status_text(active).into());
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::mini;
+
+    #[test]
+    fn mini_status_pluralizes_in_both_languages() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert_eq!(mini::status_text(0), "Ничего не скачивается");
+        assert_eq!(mini::status_text(1), "1 скачивается");
+        assert_eq!(mini::status_text(2), "2 скачиваются");
+        assert_eq!(mini::status_text(5), "5 скачиваются");
+        crate::i18n::apply("en");
+        assert_eq!(mini::status_text(0), "Nothing downloading");
+        assert_eq!(mini::status_text(1), "1 downloading");
+        assert_eq!(mini::status_text(2), "2 downloading");
+    }
 }

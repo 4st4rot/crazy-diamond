@@ -1,10 +1,14 @@
 //! "Start with the computer": an XDG autostart entry on Linux, the Run key on Windows.
 
+use crate::i18n;
+
 /// Turn starting at login on or off.
 pub fn set(on: bool) {
     if let Err(e) = imp::set(on) {
         tracing::warn!("autostart: {e}");
-        crate::app::app().main.set_message(format!("Could not change starting with the computer: {e}").into());
+        let e = e.to_string();
+        let text = i18n::t_with("Could not change starting with the computer: {e}", &[("e", e)]);
+        crate::app::app().main.set_message(text.into());
     }
 }
 

@@ -7,6 +7,8 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
 
+use crate::i18n;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Zip,
@@ -210,20 +212,25 @@ pub fn on_completed(item: &prism_core::model::DownloadItem) {
 pub fn run(path: PathBuf, into_folder: bool, delete_after: bool) {
     let a = crate::app::app();
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    a.main.set_message(format!("Extracting {name}…").into());
+    let started = i18n::t_with("Extracting {name}…", &[("name", name.clone())]);
+    a.main.set_message(started.into());
     a.rt.spawn_blocking(move || {
         let msg = match extract(&path, into_folder) {
             Ok(out) => {
                 if delete_after && let Err(e) = trash::delete(&path) {
                     tracing::warn!("could not trash {}: {e}", path.display());
                 }
-                format!("Extracted {name} to {}", out.display())
+                let dir = out.display().to_string();
+                i18n::t_with("Extracted {name} to {dir}", &[("name", name.clone()), ("dir", dir)])
             }
-            Err(e) => format!("Could not extract {name}: {e:#}"),
+            Err(e) => {
+                let e = format!("{e:#}");
+                i18n::t_with("Could not extract {name}: {e}", &[("name", name.clone()), ("e", e)])
+            }
         };
         let _ = slint::invoke_from_event_loop(move || {
             crate::app::app().main.set_message(msg.clone().into());
-            crate::app::notify("Extraction", &msg);
+            crate::app::notify(&i18n::t("Extraction"), &msg);
         });
     });
 }

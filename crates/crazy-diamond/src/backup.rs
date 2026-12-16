@@ -2,9 +2,15 @@
 //! connect browsers.
 
 use crate::app::app;
+use crate::i18n;
 
 fn say(msg: String) {
     let _ = slint::invoke_from_event_loop(move || app().main.set_message(msg.into()));
+}
+
+/// What an import reports: the number it added, with the Russian agreement of a count.
+pub fn added_text(n: usize) -> String {
+    i18n::tn("Added {count} downloads", n as i64, &[])
 }
 
 pub fn run(action: &str) {
@@ -18,11 +24,20 @@ pub fn run(action: &str) {
             crate::sound::play("complete", &s.complete_sound, s.volume, custom);
         }
         "update-ytdlp" => {
-            a.main.set_message("Updating yt-dlp…".into());
+            a.main.set_message(i18n::t("Updating yt-dlp…").into());
             a.rt.spawn(async move {
                 say(match core.update_ytdlp().await {
-                    Ok(v) => format!("yt-dlp: {}", v.get("version").and_then(|v| v.as_str()).unwrap_or("up to date")),
-                    Err(e) => format!("Could not update yt-dlp: {e:#}"),
+                    Ok(v) => {
+                        let version = match v.get("version").and_then(|v| v.as_str()) {
+                            Some(version) => version.to_string(),
+                            None => i18n::t("up to date"),
+                        };
+                        i18n::t_with("yt-dlp: {version}", &[("version", version)])
+                    }
+                    Err(e) => {
+                        let e = format!("{e:#}");
+                        i18n::t_with("Could not update yt-dlp: {e}", &[("e", e)])
+                    }
                 });
             });
         }
@@ -33,8 +48,14 @@ pub fn run(action: &str) {
                 let Some(file) = rfd::AsyncFileDialog::new().set_file_name(name).save_file().await else { return };
                 let text = if list { core.export_list() } else { core.export_settings() };
                 say(match text.and_then(|t| Ok(std::fs::write(file.path(), t)?)) {
-                    Ok(()) => format!("Saved {}", file.path().display()),
-                    Err(e) => format!("Could not export: {e:#}"),
+                    Ok(()) => {
+                        let path = file.path().display().to_string();
+                        i18n::t_with("Saved {path}", &[("path", path)])
+                    }
+                    Err(e) => {
+                        let e = format!("{e:#}");
+                        i18n::t_with("Could not export: {e}", &[("e", e)])
+                    }
                 });
             });
         }
@@ -44,21 +65,49 @@ pub fn run(action: &str) {
                 let Some(file) = rfd::AsyncFileDialog::new().pick_file().await else { return };
                 let text = match std::fs::read_to_string(file.path()) {
                     Ok(t) => t,
-                    Err(e) => return say(format!("Could not read the file: {e}")),
+                    Err(e) => {
+                        let e = e.to_string();
+                        return say(i18n::t_with("Could not read the file: {e}", &[("e", e)]));
+                    }
                 };
                 say(if list {
                     match core.import_list(&text) {
-                        Ok(n) => format!("Added {n} downloads"),
-                        Err(e) => format!("Could not import: {e:#}"),
+                        Ok(n) => added_text(n),
+                        Err(e) => {
+                            let e = format!("{e:#}");
+                            i18n::t_with("Could not import: {e}", &[("e", e)])
+                        }
                     }
                 } else {
                     match core.import_settings(&text) {
-                        Ok(_) => "Settings imported".to_string(),
-                        Err(e) => format!("Could not import: {e:#}"),
+                        Ok(_) => i18n::t("Settings imported"),
+                        Err(e) => {
+                            let e = format!("{e:#}");
+                            i18n::t_with("Could not import: {e}", &[("e", e)])
+                        }
                     }
                 });
             });
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::backup;
+
+    #[test]
+    fn statistics_and_backup_visible_messages_translate() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert_eq!(
+            crate::i18n::t_with("Could not clear the statistics: {e}", &[("e", "denied".into())]),
+            "Не удалось очистить статистику: denied"
+        );
+        assert_eq!(backup::added_text(2), "Добавлено 2 скачивания");
+        assert_eq!(crate::i18n::t("Settings imported"), "Настройки импортированы");
+        crate::i18n::apply("en");
+        assert_eq!(backup::added_text(2), "Added 2 downloads");
     }
 }
