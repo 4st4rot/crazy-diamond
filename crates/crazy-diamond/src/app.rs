@@ -162,4 +162,5 @@ pub fn retranslate() {
     crate::media_tools::retranslate();
     crate::statistics::retranslate();
     crate::mini::retranslate();
+    crate::browser::refresh_status();
 }
