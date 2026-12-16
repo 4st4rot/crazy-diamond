@@ -128,4 +128,5 @@ pub fn retranslate() {
     app().list.relocalize();
     crate::tray::reload();
     crate::status_bar();
+    crate::actions::retranslate();
 }

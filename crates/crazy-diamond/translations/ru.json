@@ -1699,5 +1699,63 @@
   "E-mail · 25 MB": "Почта · 25 MB",
   "WhatsApp · 16 MB": "WhatsApp · 16 MB",
   "MB": "MB",
-  "JOBS": "Задачи"
+  "JOBS": "Задачи",
+  "Could not change the speed limiter: {e}": "Не удалось изменить ограничитель скорости: {e}",
+  "Could not empty the trash: {e}": "Не удалось очистить корзину: {e}",
+  "Cancelled": "Отменено",
+  "Starting over replaces the finished file on disk.": {
+    "one": "Новый запуск заменит готовый файл на диске.",
+    "few": "Новый запуск заменит готовые файлы на диске.",
+    "many": "Новый запуск заменит готовые файлы на диске.",
+    "other": "Новый запуск заменит готовые файлы на диске."
+  },
+  "Limit the speed of {name}.": "Ограничить скорость для {name}.",
+  "Limit the speed of each of these {count} downloads.": {
+    "one": "Ограничить скорость каждого из выбранных скачиваний ({count}).",
+    "few": "Ограничить скорость каждого из выбранных скачиваний ({count}).",
+    "many": "Ограничить скорость каждого из выбранных скачиваний ({count}).",
+    "other": "Ограничить скорость каждого из выбранных скачиваний ({count})."
+  },
+  "{count} downloads": {
+    "one": "{count} скачивание",
+    "few": "{count} скачивания",
+    "many": "{count} скачиваний",
+    "other": "{count} скачивания"
+  },
+  "Remove {what} from the list for good.": "Удалить {what} из списка навсегда.",
+  "Move {what} to the trash. You can restore them from there.": "Переместить {what} в корзину. Оттуда это можно восстановить.",
+  "Remove {what} from the list.": "Удалить {what} из списка.",
+  "Moved {moved}, {failed} could not be moved (pause running downloads first)": "Перемещено {moved}, не удалось переместить {failed} (сначала приостановите запущенные скачивания)",
+  "Moved {moved} to {dir}": "Перемещено {moved} в {dir}",
+  "Could not change the category: {e}": "Не удалось изменить категорию: {e}",
+  "Links copied": "Ссылки скопированы",
+  "Could not save: {e}": "Не удалось сохранить: {e}",
+  "Address updated": "Адрес обновлён",
+  "Could not change the address: {e}": "Не удалось изменить адрес: {e}",
+  "Could not set the limit: {e}": "Не удалось установить ограничение: {e}",
+  "Could not save the category: {e}": "Не удалось сохранить категорию: {e}",
+  "Could not delete the category: {e}": "Не удалось удалить категорию: {e}",
+  "Could not delete: {e}": "Не удалось удалить: {e}",
+  "Could not download again: {e}": "Не удалось скачать заново: {e}",
+  "Could not copy: {e}": "Не удалось скопировать: {e}",
+  "Could not open the file: {e}": "Не удалось открыть файл: {e}",
+  "{name} is no longer on disk": "Файла {name} больше нет на диске",
+  "Crazy Diamond quits": "Crazy Diamond завершает работу",
+  "The computer goes to sleep": "Компьютер уходит в спящий режим",
+  "The computer hibernates": "Компьютер переходит в режим гибернации",
+  "The computer shuts down": "Компьютер выключается",
+  "The screen locks": "Экран блокируется",
+  "The command runs": "Выполняется команда",
+  "{what} in {count} seconds, because the queue finished.": {
+    "one": "{what} через {count} секунду, потому что очередь завершена.",
+    "few": "{what} через {count} секунды, потому что очередь завершена.",
+    "many": "{what} через {count} секунд, потому что очередь завершена.",
+    "other": "{what} через {count} секунды, потому что очередь завершена."
+  },
+  "{what} in {count} seconds": {
+    "one": "{what} через {count} секунду",
+    "few": "{what} через {count} секунды",
+    "many": "{what} через {count} секунд",
+    "other": "{what} через {count} секунды"
+  }
 }

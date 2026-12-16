@@ -94,5 +94,25 @@
   "{count} downloads start again from the beginning, and the new files replace the ones on disk.": {
     "one": "{count} download starts again from the beginning, and the new file replaces the one on disk.",
     "other": "{count} downloads start again from the beginning, and the new files replace the ones on disk."
+  },
+  "{count} downloads": {
+    "one": "{count} download",
+    "other": "{count} downloads"
+  },
+  "Starting over replaces the finished file on disk.": {
+    "one": "Starting over replaces the finished file on disk.",
+    "other": "Starting over replaces the finished files on disk."
+  },
+  "Limit the speed of each of these {count} downloads.": {
+    "one": "Limit the speed of each of these {count} downloads.",
+    "other": "Limit the speed of each of these {count} downloads."
+  },
+  "{what} in {count} seconds, because the queue finished.": {
+    "one": "{what} in {count} second, because the queue finished.",
+    "other": "{what} in {count} seconds, because the queue finished."
+  },
+  "{what} in {count} seconds": {
+    "one": "{what} in {count} second",
+    "other": "{what} in {count} seconds"
   }
 }
