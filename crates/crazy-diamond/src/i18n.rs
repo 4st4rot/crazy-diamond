@@ -921,6 +921,12 @@ mod tests {
             problems.extend(check_slint_key(&key, positional, ru));
         }
         let (plain_keys, plural_keys) = scan_rust_calls(&src_dir);
+        // Rust call sites exist from the settings page on: an empty scan means the scanner broke.
+        assert!(
+            !plain_keys.is_empty(),
+            "no t(...) keys found in {}",
+            src_dir.display()
+        );
         for key in &plain_keys {
             problems.extend(check_plain_key(key, ru));
         }

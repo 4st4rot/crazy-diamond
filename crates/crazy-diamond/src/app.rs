@@ -119,3 +119,9 @@ pub fn show_main() {
         tracing::warn!("show main window: {e}");
     }
 }
+
+/// The language changed: rebuild the strings the UI cannot refresh by copying values.
+/// Later modules add their own hooks here (list rows, status bar, …).
+pub fn retranslate() {
+    crate::settings_page::relabel();
+}

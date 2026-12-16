@@ -52,6 +52,9 @@ fn main() -> Result<()> {
     let boot = core.bootstrap();
 
     let main = MainWindow::new()?;
+    // The stored language, before any UI property is filled, so the first paint is already
+    // in the user's language.
+    i18n::apply(&boot.settings.general.language);
     main.set_version(SharedString::from(boot.version.as_str()));
     let state = App::install(core.clone(), rt.handle().clone(), main);
     state.list.set_categories(&boot.categories);
@@ -165,7 +168,15 @@ fn apply_inner(event: CoreEvent) {
         CoreEvent::ItemsRemoved(ids) => ids.iter().for_each(|id| a.list.remove(id)),
         CoreEvent::Progress(batch) => batch.iter().for_each(|p| a.list.progress(p)),
         CoreEvent::QueuesChanged(qs) => pages::load_queues(&qs),
-        CoreEvent::SettingsChanged(s) => pages::load_settings(&s),
+        CoreEvent::SettingsChanged(s) => {
+            // The single switch point for the language: the setting callbacks only save.
+            let before = i18n::current();
+            i18n::apply(&s.general.language);
+            if i18n::current() != before {
+                app::retranslate();
+            }
+            pages::load_settings(&s);
+        }
         CoreEvent::CaptureRequested(c) => windows::open_capture(c),
         CoreEvent::CaptureUpdated(c) => windows::update_capture(c),
         CoreEvent::VideoRequested(v) => windows::open_video(v),
