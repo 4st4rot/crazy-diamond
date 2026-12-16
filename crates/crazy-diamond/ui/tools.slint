@@ -40,42 +40,42 @@ export component GrabberPage inherits VerticalLayout {
     spacing: 10px;
     HorizontalLayout {
         spacing: 8px;
-        Text { text: "Website grabber"; color: Theme.text; font-size: Theme.text-xl; font-weight: 700; horizontal-stretch: 1; vertical-alignment: center; }
+        Text { text: @tr("Website grabber"); color: Theme.text; font-size: Theme.text-xl; font-weight: 700; horizontal-stretch: 1; vertical-alignment: center; }
         if root.projects.length > 0: ComboBox {
             width: 240px;
             model: root.projects;
             current-index <=> root.project;
             selected => { root.open-project(self.current-index); }
         }
-        if root.project >= 0: PButton { text: "Delete"; danger: true; clicked => { root.delete-project(); } }
+        if root.project >= 0: PButton { text: @tr("Delete"); danger: true; clicked => { root.delete-project(); } }
     }
-    Text { text: "Visits a site's pages and lists the files they link to, so you can download them all at once."; color: Theme.text-2; wrap: word-wrap; }
+    Text { text: @tr("Visits a site's pages and lists the files they link to, so you can download them all at once."); color: Theme.text-2; wrap: word-wrap; }
     HorizontalLayout {
         spacing: 8px;
         LineEdit { placeholder-text: "https://example.com/downloads/"; text <=> root.url; }
-        if !root.running: PButton { text: "Start"; primary: true; active: root.url != ""; clicked => { root.start(); } }
-        if root.running: PButton { text: "Stop"; danger: true; clicked => { root.stop(); } }
+        if !root.running: PButton { text: @tr("Start"); primary: true; active: root.url != ""; clicked => { root.start(); } }
+        if root.running: PButton { text: @tr("Stop"); danger: true; clicked => { root.stop(); } }
     }
     HorizontalLayout {
         spacing: 16px;
-        Field { label: "Follow links this deep"; SpinBox { width: 120px; minimum: 0; maximum: 10; value <=> root.depth; } }
+        Field { label: @tr("Follow links this deep"); SpinBox { width: 120px; minimum: 0; maximum: 10; value <=> root.depth; } }
         Field {
-            label: "Pages to visit";
-            ComboBox { width: 220px; model: ["This site only", "This domain", "Below this address", "Anywhere"]; current-index <=> root.scope; }
+            label: @tr("Pages to visit");
+            ComboBox { width: 220px; model: [@tr("This site only"), @tr("This domain"), @tr("Below this address"), @tr("Anywhere")]; current-index <=> root.scope; }
         }
-        Field { label: "File types (empty = any file)"; horizontal-stretch: 1; LineEdit { text <=> root.extensions; placeholder-text: "pdf zip mp3"; } }
+        Field { label: @tr("File types (empty = any file)"); horizontal-stretch: 1; LineEdit { text <=> root.extensions; placeholder-text: "pdf zip mp3"; } }
     }
-    CheckBox { text: "Also collect pictures, videos and sounds shown on the pages"; checked <=> root.embedded; }
+    CheckBox { text: @tr("Also collect pictures, videos and sounds shown on the pages"); checked <=> root.embedded; }
     HorizontalLayout {
         spacing: 8px;
         Text { text: root.status; color: root.running ? Theme.accent : Theme.text-3; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
         Text { text: root.summary; color: Theme.text-2; vertical-alignment: center; }
-        PButton { text: "Select all"; clicked => { root.all(true); } }
-        PButton { text: "Select none"; clicked => { root.all(false); } }
+        PButton { text: @tr("Select all"); clicked => { root.all(true); } }
+        PButton { text: @tr("Select none"); clicked => { root.all(false); } }
     }
     Card {
         vertical-stretch: 1;
-        if root.found.length == 0: Text { text: "Files found show here."; color: Theme.text-3; horizontal-alignment: center; vertical-alignment: center; }
+        if root.found.length == 0: Text { text: @tr("Files found show here."); color: Theme.text-3; horizontal-alignment: center; vertical-alignment: center; }
         ListView {
             for r[i] in root.found: HorizontalLayout {
                 height: 36px;
@@ -90,11 +90,11 @@ export component GrabberPage inherits VerticalLayout {
     }
     HorizontalLayout {
         spacing: 8px;
-        LineEdit { placeholder-text: "Save to (empty = each category's folder)"; text <=> root.folder; }
-        PButton { text: "Browse…"; clicked => { root.browse(); } }
-        CheckBox { text: "Keep the site's folders"; checked <=> root.keep-structure; }
-        PButton { text: "Download later"; active: root.found.length > 0; clicked => { root.download(false); } }
-        PButton { text: "Download"; primary: true; active: root.found.length > 0; clicked => { root.download(true); } }
+        LineEdit { placeholder-text: @tr("Save to (empty = each category's folder)"); text <=> root.folder; }
+        PButton { text: @tr("Browse…"); clicked => { root.browse(); } }
+        CheckBox { text: @tr("Keep the site's folders"); checked <=> root.keep-structure; }
+        PButton { text: @tr("Download later"); active: root.found.length > 0; clicked => { root.download(false); } }
+        PButton { text: @tr("Download"); primary: true; active: root.found.length > 0; clicked => { root.download(true); } }
     }
 }
 
@@ -117,56 +117,56 @@ export component ToolsPage inherits VerticalLayout {
     callback mode-changed();
 
     spacing: 10px;
-    Text { text: "Media tools"; color: Theme.text; font-size: Theme.text-xl; font-weight: 700; }
-    Text { text: "Convert pictures, songs and videos, make them small enough to send, or pack files into a ZIP. Uses ffmpeg (downloaded on first use)."; color: Theme.text-2; wrap: word-wrap; }
+    Text { text: @tr("Media tools"); color: Theme.text; font-size: Theme.text-xl; font-weight: 700; }
+    Text { text: @tr("Convert pictures, songs and videos, make them small enough to send, or pack files into a ZIP. Uses ffmpeg (downloaded on first use)."); color: Theme.text-2; wrap: word-wrap; }
     Card {
         VerticalLayout {
             padding: 14px;
             spacing: 10px;
             HorizontalLayout {
                 spacing: 8px;
-                Caption { text: root.files.length + " FILES"; vertical-alignment: center; horizontal-stretch: 1; }
-                PButton { text: "Add files…"; clicked => { root.add-files(); } }
-                PButton { text: "Clear"; active: root.files.length > 0; clicked => { root.clear-files(); } }
+                Caption { text: @tr("{} FILES", root.files.length); vertical-alignment: center; horizontal-stretch: 1; }
+                PButton { text: @tr("Add files…"); clicked => { root.add-files(); } }
+                PButton { text: @tr("Clear"); active: root.files.length > 0; clicked => { root.clear-files(); } }
             }
             for f in root.files: Text { text: f; color: Theme.text-2; overflow: elide; font-size: Theme.text-sm; }
             HorizontalLayout {
                 spacing: 12px;
                 Field {
-                    label: "Do";
-                    ComboBox { width: 180px; model: ["Convert", "Make smaller", "Pack into a ZIP"]; current-index <=> root.mode; selected => { root.mode-changed(); } }
+                    label: @tr("Do");
+                    ComboBox { width: 180px; model: [@tr("Convert"), @tr("Make smaller"), @tr("Pack into a ZIP")]; current-index <=> root.mode; selected => { root.mode-changed(); } }
                 }
                 if root.mode == 0: Field {
-                    label: "To";
+                    label: @tr("To");
                     ComboBox { width: 140px; model: root.targets; current-index <=> root.target; }
                 }
                 if root.mode == 0: Field {
                     label: " ";
-                    CheckBox { text: "Higher quality"; checked <=> root.high-quality; }
+                    CheckBox { text: @tr("Higher quality"); checked <=> root.high-quality; }
                 }
                 if root.mode == 1: Field {
-                    label: "For";
-                    ComboBox { width: 200px; model: ["Discord · 20 MB", "E-mail · 25 MB", "WhatsApp · 16 MB", "Custom size"]; current-index <=> root.preset; }
+                    label: @tr("For");
+                    ComboBox { width: 200px; model: [@tr("Discord · 20 MB"), @tr("E-mail · 25 MB"), @tr("WhatsApp · 16 MB"), @tr("Custom size")]; current-index <=> root.preset; }
                 }
                 if root.mode == 1 && root.preset == 3: Field {
-                    label: "MB";
+                    label: @tr("MB");
                     SpinBox { width: 120px; minimum: 1; maximum: 100000; value <=> root.custom-mb; }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 VerticalLayout {
                     alignment: LayoutAlignment.end;
-                    PButton { text: "Start"; primary: true; active: root.files.length > 0; clicked => { root.run(); } }
+                    PButton { text: @tr("Start"); primary: true; active: root.files.length > 0; clicked => { root.run(); } }
                 }
             }
         }
     }
     HorizontalLayout {
-        Caption { text: "JOBS"; horizontal-stretch: 1; vertical-alignment: center; }
-        PButton { text: "Clear finished"; active: root.jobs.length > 0; clicked => { root.clear-jobs(); } }
+        Caption { text: @tr("JOBS"); horizontal-stretch: 1; vertical-alignment: center; }
+        PButton { text: @tr("Clear finished"); active: root.jobs.length > 0; clicked => { root.clear-jobs(); } }
     }
     Card {
         vertical-stretch: 1;
-        if root.jobs.length == 0: Text { text: "Nothing yet."; color: Theme.text-3; horizontal-alignment: center; vertical-alignment: center; }
+        if root.jobs.length == 0: Text { text: @tr("Nothing yet."); color: Theme.text-3; horizontal-alignment: center; vertical-alignment: center; }
         ListView {
             for j in root.jobs: HorizontalLayout {
                 height: 54px;
@@ -183,8 +183,8 @@ export component ToolsPage inherits VerticalLayout {
                 }
                 VerticalLayout {
                     alignment: LayoutAlignment.center;
-                    if j.running: PButton { text: "Cancel"; clicked => { root.cancel-job(j.id); } }
-                    if j.done: PButton { text: "\u{f07c}"; tip: "Show in folder"; clicked => { root.reveal-job(j.id); } }
+                    if j.running: PButton { text: @tr("Cancel"); clicked => { root.cancel-job(j.id); } }
+                    if j.done: PButton { icon: "\u{f07c}"; tip: @tr("Show in folder"); clicked => { root.reveal-job(j.id); } }
                 }
             }
         }
