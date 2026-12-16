@@ -24,6 +24,11 @@ pub fn added_text(count: usize) -> String {
     i18n::tn("Added {count} downloads", count as i64, &[])
 }
 
+/// How many of a list's rows are ticked: the count against the total, in the user's language.
+pub fn selected_text(n: usize, total: usize) -> String {
+    i18n::tn("{count} of {total} selected", n as i64, &[("total", total.to_string())])
+}
+
 /// A window's title: the two titles this app stores itself are translated while they still read as
 /// created (`rows::category_display_name`'s rule); a title from a page or the user is shown as it is.
 fn heading_text(title: &str) -> String {
@@ -95,11 +100,7 @@ fn refill(b: &mut Batch) {
 fn summary(b: &Batch) {
     let n = b.checked.iter().filter(|c| **c).count();
     let size: u64 = b.info.entries.iter().zip(&b.checked).filter(|(_, c)| **c).filter_map(|(e, _)| e.size).sum();
-    let mut text = i18n::tn(
-        "{count} of {total} selected",
-        n as i64,
-        &[("total", b.info.entries.len().to_string())],
-    );
+    let mut text = selected_text(n, b.info.entries.len());
     if size > 0 {
         text += &format!(" · {}", bytes(size));
     }
@@ -487,8 +488,9 @@ fn complete_info(size: u64, took: Option<u64>) -> String {
             "{} · {}",
             bytes(size),
             i18n::t_with(
+                // The unit after the figure is technical: the caller appends it, as the rows do.
                 "finished in {duration} · average {speed}",
-                &[("duration", crate::rows::eta(t)), ("speed", bytes(size / t))],
+                &[("duration", crate::rows::eta(t)), ("speed", format!("{}/s", bytes(size / t)))],
             ),
         ),
         _ => bytes(size),
@@ -619,5 +621,38 @@ mod tests {
         assert_eq!(added_text(2), "Added 2 downloads");
         assert_eq!(heading_text("Download links"), "Download links");
         assert_eq!(picked_text(3, 10, 2048), "3 of 10 files · 2.0 KB");
+    }
+
+    /// A finished download's line keeps the speed unit: the caller appends `/s` to the figure, in
+    /// both languages and exactly once.
+    #[test]
+    fn complete_line_keeps_the_speed_unit() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("en");
+        let line = complete_info(2_000_000, Some(5));
+        assert_eq!(line, "1.9 MB · finished in 5s · average 390.6 KB/s");
+        assert!(line.ends_with("/s"));
+        assert_eq!(line.matches("/s").count(), 1);
+        // A faster average lands in MB: the unit follows the figure, it is not fixed.
+        let line = complete_info(2_000_000_000, Some(5));
+        assert!(line.ends_with("MB/s"), "{line}");
+        crate::i18n::apply("ru");
+        let line = complete_info(2_000_000, Some(5));
+        assert_eq!(line, "1.9 MB · завершено за 5s · средняя скорость 390.6 KB/s");
+        assert!(line.ends_with("/s"));
+        assert_eq!(line.matches("/s").count(), 1, "the unit must not double");
+        crate::i18n::apply("en");
+    }
+
+    /// The pick summary's count against the total in every Russian form and in English.
+    #[test]
+    fn selected_count_follows_language() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert_eq!(selected_text(1, 10), "Выбрано 1 из 10");
+        assert_eq!(selected_text(2, 10), "Выбрано 2 из 10");
+        assert_eq!(selected_text(5, 10), "Выбрано 5 из 10");
+        crate::i18n::apply("en");
+        assert_eq!(selected_text(2, 10), "2 of 10 selected");
     }
 }

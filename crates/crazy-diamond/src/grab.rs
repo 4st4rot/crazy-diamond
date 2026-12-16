@@ -100,7 +100,7 @@ fn summary() {
         let text = if s.files.is_empty() {
             String::new()
         } else {
-            i18n::tn("{count} of {total} selected", n as i64, &[("total", s.files.len().to_string())])
+            crate::lists::selected_text(n, s.files.len())
         };
         app().main.set_g_summary(text.into());
     });
@@ -296,15 +296,14 @@ pub fn event(project_id: &str, event: GrabberEvent) {
     }
 }
 
-/// The language changed: the page's status line, the pick summary, the found rows and the project
-/// list are said again from the state kept. The rows' names, hosts and sizes stay as they are.
+/// The language changed: the page's status line and the pick summary are said again from the state
+/// kept. The found rows (file names, hosts and sizes) and the project list (the core's own) do not
+/// follow the language, so neither is read again.
 pub fn retranslate() {
     let notice = STATE.with(|s| s.borrow().notice.clone());
     if let Some(notice) = notice {
         app().main.set_g_status(notice_text(&notice).into());
     }
-    load_projects();
-    show_rows();
     summary();
 }
 

@@ -18,8 +18,40 @@ struct State {
     repo: Option<Repo>,
     checked: Vec<bool>,
     files: Rc<VecModel<PickRow>>,
-    /// The last search found nothing, so the window shows the "No models found" line.
-    no_models: bool,
+    /// The line under the search field, kept as the fact it is said from, so that a language change
+    /// says that fact again instead of replacing it with another.
+    notice: Option<Notice>,
+}
+
+/// The line under the search field, as the fact it is said from.
+#[derive(Clone)]
+enum Notice {
+    /// The last search found nothing.
+    NoModels,
+    /// The core could not answer: its words, already rendered, are shown as they came.
+    Core(String),
+    /// A model could not be added: the core's words follow this module's own sentence.
+    AddFailed(String),
+}
+
+fn notice_text(notice: &Notice) -> String {
+    match notice {
+        Notice::NoModels => i18n::t("No models found"),
+        Notice::Core(e) => e.clone(),
+        Notice::AddFailed(e) => i18n::t_with("Could not add: {e}", &[("e", e.clone())]),
+    }
+}
+
+/// Say the line the window keeps, or an empty one when it keeps none.
+fn say_notice(s: &State) {
+    let text = s.notice.as_ref().map(notice_text).unwrap_or_default();
+    s.window.set_info(text.into());
+}
+
+/// Replace the window's line and keep the fact it is said from.
+fn set_notice(s: &mut State, notice: Option<Notice>) {
+    s.notice = notice;
+    say_notice(s);
 }
 
 thread_local! {
@@ -73,24 +105,31 @@ fn summary(s: &State) {
 fn show_repo(s: &mut State, repo: Repo) {
     let picked = &repo.suggestion.files;
     s.checked = repo.files.iter().map(|f| picked.is_empty() || picked.contains(&f.path)).collect();
-    s.no_models = false;
+    s.notice = None;
+    // The panel's identity, written once, when the model is opened: the name it is shown under and
+    // the destination as the core suggests it. The user owns the folder from here on.
+    s.window.set_model_name(repo.id.as_str().into());
+    s.window.set_folder(repo.folder.as_str().into());
     s.repo = Some(repo);
     render_repo(s);
 }
 
-/// Put the stored model on screen: its name, its figures and its files with the ticks as they are.
-fn render_repo(s: &mut State) {
-    let Some(repo) = &s.repo else { return };
+/// The texts a re-render writes: the model's figures, its files with the ticks as they are, and how
+/// many of them are picked. All three come from the stored model alone, so saying them again after a
+/// language change cannot move the panel's identity or the folder the user typed.
+struct RepoTexts {
+    info: String,
+    rows: Vec<PickRow>,
+    summary: String,
+}
+
+fn repo_texts(repo: &Repo, checked: &[bool]) -> RepoTexts {
     let rows: Vec<PickRow> = repo
         .files
         .iter()
-        .zip(&s.checked)
+        .zip(checked)
         .map(|(f, c)| PickRow { checked: *c, name: f.path.as_str().into(), detail: bytes(f.size).into() })
         .collect();
-    s.files.set_vec(rows);
-    let w = &s.window;
-    w.set_model_name(repo.id.as_str().into());
-    w.set_folder(repo.folder.as_str().into());
     let mut info = format!("↓ {} · ♥ {}", count(repo.downloads), count(repo.likes));
     if let Some(t) = &repo.pipeline_tag {
         info += &format!(" · {t}");
@@ -98,8 +137,19 @@ fn render_repo(s: &mut State) {
     if repo.gated {
         info += &i18n::t(" · gated (needs an access token in Settings › Hugging Face)");
     }
-    w.set_model_info(info.into());
-    summary(s);
+    let n = checked.iter().filter(|c| **c).count();
+    let size: u64 = repo.files.iter().zip(checked).filter(|(_, c)| **c).map(|(f, _)| f.size).sum();
+    RepoTexts { info, rows, summary: summary_text(n, repo.files.len(), size) }
+}
+
+/// Put the stored model's texts on screen and nothing else: this runs again on a language change, so
+/// it must not write the panel's identity or the editable folder.
+fn render_repo(s: &mut State) {
+    let Some(repo) = &s.repo else { return };
+    let texts = repo_texts(repo, &s.checked);
+    s.files.set_vec(texts.rows);
+    s.window.set_model_info(texts.info.into());
+    s.window.set_summary(texts.summary.into());
 }
 
 fn looks_like_repo(q: &str) -> bool {
@@ -115,6 +165,7 @@ fn search() {
         w.set_busy(true);
         w.set_info("".into());
     }
+    let _ = with(|s| s.notice = None);
     let core = app().core.clone();
     app().rt.spawn(async move {
         if looks_like_repo(&q) {
@@ -124,10 +175,7 @@ fn search() {
                     s.window.set_busy(false);
                     match r {
                         Ok(repo) => show_repo(s, repo),
-                        Err(e) => {
-                            s.no_models = false;
-                            s.window.set_info(format!("{e:#}").into());
-                        }
+                        Err(e) => set_notice(s, Some(Notice::Core(format!("{e:#}")))),
                     }
                 });
             });
@@ -140,19 +188,15 @@ fn search() {
                         Ok(hits) => {
                             let rows: Vec<PickRow> = hits.iter().map(hit_row).collect();
                             if rows.is_empty() {
-                                s.no_models = true;
-                                s.window.set_info(i18n::t("No models found").into());
+                                set_notice(s, Some(Notice::NoModels));
                             } else {
-                                s.no_models = false;
+                                s.notice = None;
                             }
                             s.window.set_hits(ModelRc::new(VecModel::from(rows)));
                             s.window.set_model_name("".into());
                             s.hits = hits;
                         }
-                        Err(e) => {
-                            s.no_models = false;
-                            s.window.set_info(format!("{e:#}").into());
-                        }
+                        Err(e) => set_notice(s, Some(Notice::Core(format!("{e:#}")))),
                     }
                 });
             });
@@ -225,7 +269,8 @@ pub fn open(source: &str) {
                     close();
                 }
                 Err(e) => {
-                    with(|s| s.window.set_info(i18n::t_with("Could not add: {e}", &[("e", format!("{e:#}"))]).into()));
+                    let e = format!("{e:#}");
+                    with(|s| set_notice(s, Some(Notice::AddFailed(e))));
                 }
             }
         });
@@ -241,7 +286,7 @@ pub fn open(source: &str) {
                 repo: None,
                 checked: Vec::new(),
                 files,
-                no_models: false,
+                notice: None,
             })
         });
     }
@@ -262,22 +307,52 @@ fn close() {
     }
 }
 
-/// The language changed: the open window's summary, its figures' words and an empty search's line
-/// are built again from what the window keeps. The hits' figures and the core's errors are not
-/// words of this module, so they stay as they are.
+/// The language changed: the model on screen's figures and files, the pick summary and the stored
+/// line are said again from what the window keeps. The panel is rewritten only while it actually
+/// shows a model — the hits list keys its fields too — and the model's name and the folder the user
+/// chose are the open's business, not this one's. The hits' figures are not words of this module.
 pub fn retranslate() {
     with(|s| {
-        if s.repo.is_some() {
+        if !s.window.get_model_name().is_empty() {
             render_repo(s);
-        } else if s.no_models {
-            s.window.set_info(i18n::t("No models found").into());
         }
+        say_notice(s);
     });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prism_core::huggingface::{RepoFile, RepoKind, Suggestion};
+
+    /// A model as the core hands it to the window.
+    fn repo_fixture(folder: &str) -> Repo {
+        Repo {
+            kind: RepoKind::Model,
+            id: "owner/name".into(),
+            sha: "0123456789abcdef".into(),
+            revision: "main".into(),
+            gated: true,
+            private: false,
+            downloads: Some(2_500),
+            likes: Some(7),
+            pipeline_tag: Some("text-generation".into()),
+            library: None,
+            gguf: false,
+            files: vec![
+                RepoFile { path: "model.safetensors".into(), size: 2048, sha256: None },
+                RepoFile { path: "config.json".into(), size: 512, sha256: None },
+            ],
+            path: None,
+            page_url: "https://huggingface.co/owner/name".into(),
+            folder: folder.to_string(),
+            suggestion: Suggestion::default(),
+        }
+    }
+
+    fn row_texts(rows: &[PickRow]) -> Vec<(bool, String, String)> {
+        rows.iter().map(|r| (r.checked, r.name.to_string(), r.detail.to_string())).collect()
+    }
 
     /// The model window's summary and the grabber's finished line follow the language.
     #[test]
@@ -290,5 +365,56 @@ mod tests {
         crate::i18n::apply("en");
         assert!(summary_text(3, 10, 2048).starts_with("3 of 10 files · "));
         assert!(crate::grab::finished_text(2, 10, false).starts_with("Done."));
+    }
+
+    /// A language change re-renders the panel's texts and nothing the user chose: the model's name
+    /// and the folder typed into the box are written when a model is opened, and the texts a
+    /// re-render builds come from the stored model alone, so a different folder never leaks into
+    /// them and cannot be written back over the user's.
+    #[test]
+    fn rerender_keeps_the_folder_the_user_typed() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("en");
+        let repo = repo_fixture("/home/jam/models/owner--name");
+        let checked = vec![true, true];
+        // What opening the model wrote, and what the user typed over it.
+        let name_before = repo.id.clone();
+        let folder_before = repo.folder.clone();
+        let typed = "/home/jam/elsewhere";
+        let before = repo_texts(&repo, &checked);
+        // The language changes; the folder in the box is the user's, not the model's.
+        crate::i18n::apply("ru");
+        let first = repo_texts(&repo, &checked);
+        assert_eq!(repo_texts(&repo, &checked).info, first.info, "a re-render is repeatable");
+        let mut moved = repo.clone();
+        moved.folder = typed.to_string();
+        let second = repo_texts(&moved, &checked);
+        // Nothing a re-render writes depends on the folder, so the panel's own folder stays.
+        assert_eq!(first.info, second.info);
+        assert_eq!(first.summary, second.summary);
+        assert_eq!(row_texts(&first.rows), row_texts(&second.rows));
+        assert_eq!(repo.id, name_before);
+        assert_eq!(repo.folder, folder_before);
+        assert!(!second.info.contains(typed) && !second.summary.contains(typed));
+        // The words did change with the language.
+        assert!(first.info.contains("с ограниченным доступом"), "{}", first.info);
+        assert!(before.info.contains("gated"), "{}", before.info);
+        crate::i18n::apply("en");
+    }
+
+    /// The line under the search field says the fact it is kept as, so a re-render cannot put one
+    /// message where another was: an empty search, the core's own error, and a model that could not
+    /// be added each say their own thing.
+    #[test]
+    fn notices_say_their_own_fact() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert_eq!(notice_text(&Notice::NoModels), "Модели не найдены");
+        assert_eq!(notice_text(&Notice::AddFailed("HTTP 403".into())), "Не удалось добавить: HTTP 403");
+        // The core's words are already rendered and are not said again in another language.
+        assert_eq!(notice_text(&Notice::Core("no such host".into())), "no such host");
+        crate::i18n::apply("en");
+        assert_eq!(notice_text(&Notice::NoModels), "No models found");
+        assert_eq!(notice_text(&Notice::AddFailed("HTTP 403".into())), "Could not add: HTTP 403");
     }
 }

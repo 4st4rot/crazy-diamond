@@ -222,6 +222,27 @@ pub fn retranslate() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use prism_core::media::MediaProblem;
+
+    fn job(state: JobState) -> MediaJob {
+        MediaJob {
+            id: "1".into(),
+            op: MediaOp::Zip,
+            inputs: Vec::new(),
+            name: "clip.mp4.zip".into(),
+            output: None,
+            state,
+            progress: None,
+            retrying: false,
+            problem: None,
+            detail: None,
+            before: 0,
+            after: None,
+            created_at: 0,
+            started_at: None,
+            finished_at: None,
+        }
+    }
 
     /// The job rows' words follow the language; the figures and the file names do not.
     #[test]
@@ -240,5 +261,31 @@ mod tests {
         assert_eq!(status_label(&prism_core::media::JobState::Cancelled), "Cancelled");
         assert_eq!(target_label("MP4 video"), "MP4 video");
         assert_eq!(preset_label("E-mail"), "E-mail");
+    }
+
+    /// A job's line: the figure while it works, both sizes when it is done, the reason when it
+    /// failed — every word translated, every number as it is.
+    #[test]
+    fn media_job_lines_follow_language() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        let mut running = job(JobState::Running);
+        running.progress = Some(0.42);
+        assert_eq!(status_text(&running), "Работа · 42%");
+        let mut done = job(JobState::Done);
+        done.before = 2_000_000;
+        done.after = Some(1_048_576);
+        assert_eq!(status_text(&done), "Готово · 1.9 MB → 1.0 MB");
+        let mut failed = job(JobState::Failed);
+        failed.problem = Some(MediaProblem::NoAudio);
+        assert_eq!(status_text(&failed), "Сбой: в видео нет звука");
+        // ffmpeg's own words are the engine's, not this UI's: the word in front of them is ours.
+        let mut failed = job(JobState::Failed);
+        failed.detail = Some("Invalid data found".into());
+        assert_eq!(status_text(&failed), "Сбой: Invalid data found");
+        crate::i18n::apply("en");
+        assert_eq!(status_text(&running), "Working · 42%");
+        assert_eq!(status_text(&done), "Done · 1.9 MB → 1.0 MB");
+        assert_eq!(status_text(&failed), "Failed: Invalid data found");
     }
 }
