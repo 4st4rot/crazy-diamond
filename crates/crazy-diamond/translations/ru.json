@@ -1842,5 +1842,10 @@
   "Extracting {name}…": "Распаковка {name}…",
   "Extracted {name} to {dir}": "Распаковано: {name} в {dir}",
   "Could not extract {name}: {e}": "Не удалось распаковать {name}: {e}",
-  "Extraction": "Распаковка"
+  "Extraction": "Распаковка",
+  "no file name": "у файла нет имени",
+  "{name} is not an archive Crazy Diamond can open": "{name} — не архив, который Crazy Diamond умеет открывать",
+  "not a folder archive": "этот формат нельзя распаковать в папку",
+  "not an ISO 9660 image (UDF-only discs are not supported)": "это не образ ISO 9660 (диски только с UDF не поддерживаются)",
+  "no volume descriptor": "в образе нет описания тома"
 }

@@ -77,10 +77,14 @@ pub fn load() {
     })));
 }
 
+/// The Statistics page number: `ui/main.slint` sets `root.page = 3` for its nav item (the
+/// `root.page == 3` selection test) and shows `StatisticsPage` under `if root.page == 3`.
+const STATISTICS_PAGE: i32 = 3;
+
 /// The language changed: the rows of an open Statistics page were built in the old language, so
 /// they are built again. A page that is not shown reads them afresh when it is opened.
 pub fn retranslate() {
-    if app().main.get_page() == 3 {
+    if app().main.get_page() == STATISTICS_PAGE {
         load();
     }
 }

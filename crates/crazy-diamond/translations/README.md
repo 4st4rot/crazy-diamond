@@ -54,9 +54,9 @@ The UI therefore shows correct English instead of a raw identifier, and a
 partially translated catalog still works. The same rule applies to a plural key
 whose selected form is missing: `other`, then `many`, then the key.
 
-The catalog gate turns this fallback into a build failure for the checked-in
-languages: every key it finds in `ui/` and `src/` must be present in `ru.json`
-with matching placeholders.
+The catalog gate turns this fallback into a test failure for the checked-in
+languages: `cargo test -p crazy-diamond` fails when a key found in `ui/` or
+`src/` is missing from `ru.json` or carries different placeholders.
 
 ## Plural records
 
@@ -77,8 +77,11 @@ A plural key's value is an object of plural categories:
   2–4, 22–24…; `many` for 0, 5–20, 25–30…; `other` as the fallback. Every form
   must exist; the gate checks that.
 - The count is substituted into `{count}` by `i18n::tn` (and into the named
-  arguments it is given). `{count}` must appear in every form — a form without
-  it would silently drop the number.
+  arguments it is given). Every form of a key whose English carries `{count}`
+  must carry it too — the gate compares the placeholder sets of the key and of
+  each form, and a form without it would silently drop the number. A plural
+  record whose English has no `{count}` (`Starting over replaces the finished
+  file on disk.`) legitimately has none.
 - Counts that English writes with a plural word use a plural record even when
   the English forms are identical. Counts that English spells without agreement
   (`{files} files` in a statistics row) stay a plain `t_with` string, so English
@@ -106,8 +109,10 @@ Rules around the values filled in:
 - Paths, file names, host names, browser names, category and queue names the
   user chose, and OS/engine wording are data: they are never translation keys
   and never translated.
-- Units stay Latin: `B`, `KB`, `MB`, `GB`, `KB/s`, `fps`, `kbps`, `%` — the same
-  forms `rows::bytes` and the rest of the UI print. `.0` decimals and dates stay
+- Units that the Rust formatters put into table cells stay Latin: `B`, `KB`,
+  `MB`, `GB`, `KB/s`, `fps`, `kbps`, `%` — the same forms `rows::bytes` and the
+  rest of the UI print. A unit written inside a translated sentence may use the
+  Russian abbreviation (`{secs} с`, `{count} мин`). `.0` decimals and dates stay
   as they are.
 - Product names (`Prism`, `Crazy Diamond`, `FFmpeg`, `yt-dlp`, `Hugging Face`,
   `SOCKS5`, `Firefox`) keep their spelling.
@@ -132,14 +137,15 @@ locales are recognised:
 | `en` | English | Source language; `en.json` holds the plural records. |
 | `ru` | Русский | Full catalog; `ru.json` holds static strings and plural objects. |
 
-The gate requires a non-empty `translations/<code>.json` for every code in that
-list.
+The gate requires a non-empty `translations/<code>.json` for every non-empty
+code in that list; the empty code is the system default, not a language, and has
+no catalog of its own.
 
 ### Adding a language
 
 1. `translations/<code>.json`: copy `ru.json`, keep every key byte for byte, and
    translate the values. Plural forms follow the categories of the new language;
-   fill in the forms the gate requires (see the plural rules below).
+   fill in the forms the gate requires (see “Plural records” above).
 2. Add `("<code>", "Its own name")` to `i18n::LANGUAGES` in `src/i18n.rs`. The
    Settings page and the locale resolver pick it up from there.
 3. Add the code to `plural_forms()` in `build_utils/po.rs` so the generated PO

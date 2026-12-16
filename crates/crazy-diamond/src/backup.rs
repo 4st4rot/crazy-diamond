@@ -106,6 +106,8 @@ mod tests {
             "Не удалось очистить статистику: denied"
         );
         assert_eq!(backup::added_text(2), "Добавлено 2 скачивания");
+        // 5 is `many` in Russian: the form a bare `n % 10 == 1` rule would get wrong.
+        assert_eq!(backup::added_text(5), "Добавлено 5 скачиваний");
         assert_eq!(crate::i18n::t("Settings imported"), "Настройки импортированы");
         crate::i18n::apply("en");
         assert_eq!(backup::added_text(2), "Added 2 downloads");

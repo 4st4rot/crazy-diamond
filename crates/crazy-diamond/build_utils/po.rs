@@ -108,7 +108,10 @@ mod tests {
     fn header_declares_the_plural_rule_of_the_language() {
         let entries = BTreeMap::new();
         let ru = render_po("ru", &entries).expect("render PO");
-        assert!(ru.contains("\"Plural-Forms: nplurals=3;"), "{ru}");
+        assert!(
+            ru.contains("\"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\\n\""),
+            "{ru}"
+        );
         let en = render_po("en", &entries).expect("render PO");
         assert!(
             en.contains("\"Plural-Forms: nplurals=2; plural=(n != 1);\\n\""),

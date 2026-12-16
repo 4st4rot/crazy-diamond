@@ -85,6 +85,9 @@ mod tests {
         assert_eq!(mini::status_text(1), "1 скачивается");
         assert_eq!(mini::status_text(2), "2 скачиваются");
         assert_eq!(mini::status_text(5), "5 скачиваются");
+        // The cases where Russian leaves a bare `n % 10` behind: 11 is `many`, 21 is `one`.
+        assert_eq!(mini::status_text(11), "11 скачиваются");
+        assert_eq!(mini::status_text(21), "21 скачивается");
         crate::i18n::apply("en");
         assert_eq!(mini::status_text(0), "Nothing downloading");
         assert_eq!(mini::status_text(1), "1 downloading");
