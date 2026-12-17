@@ -286,7 +286,7 @@ impl AppClient {
                     Attempt::NotRunning("the app's port is not answered by Crazy Diamond".into())
                 }
                 Some(i) => self.post(i, route, body, timeout),
-                None => Attempt::NotRunning("ipc.json not found".into()),
+                None => Attempt::NotRunning("no connection file".into()),
             };
             let attempt = match attempt {
                 Attempt::Reply(v) => return Ok(v),

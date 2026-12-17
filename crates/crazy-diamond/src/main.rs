@@ -50,6 +50,9 @@ fn main() -> Result<()> {
         .enable_all()
         .build()?;
     let core = rt.block_on(Core::start(CoreOptions::default()))?;
+    // Listen before anything else: the browser extension that started us sends its request as soon
+    // as the core answers, well before the windows below exist. Events wait here until then.
+    let mut events = core.subscribe();
     browser::remember_app_path(&core);
     let boot = core.bootstrap();
 
@@ -87,7 +90,6 @@ fn main() -> Result<()> {
     }
 
     // Core events -> UI thread.
-    let mut events = core.subscribe();
     let c = core.clone();
     rt.spawn(async move {
         loop {
