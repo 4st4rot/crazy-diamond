@@ -163,7 +163,7 @@ Extension → host → app messages are JSON objects `{ "type": ..., ... }`:
 | `status` | — | Health check for the integration status page. |
 
 Host → app is `POST /v1/message` with `Authorization: Bearer <token>`; the host launches the app (`prism --background`) if `ipc.json` is missing or stale and waits up to 5 s.
-Native messaging host name: `dev.prism.host`.
+Native messaging host name: `io.github.sxdot.crazy_diamond`.
 
 ## 7. UI architecture
 

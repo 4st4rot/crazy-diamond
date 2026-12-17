@@ -126,7 +126,7 @@ static SECTIONS: &[&[Def]] = &[
     ],
     // Browser
     &[
-        d("capture.enabled", "Take downloads from the browser", "Needs Prism's browser extension.", Bool),
+        d("capture.enabled", "Take downloads from the browser", "Needs the Crazy Diamond browser extension.", Bool),
         d("capture.extensions", "File types to take", "One extension per line.", List),
         d("capture.mimeTypes", "Content types to take", "", List),
         d("capture.excludedSites", "Never take downloads from", "One site per line; * wildcards work.", List),

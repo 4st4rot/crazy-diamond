@@ -15,11 +15,11 @@
 //!
 //! Files inside the data dir:
 //!
-//! * `ipc.json` — written by the app: `{"port": u16, "token": "hex", "pid": u32, "version": "x.y.z",
+//! * `crazy-diamond-ipc.json` (called `ipc.json` in comments) — written by the app: `{"port": u16, "token": "hex", "pid": u32, "version": "x.y.z",
 //!   "challenge": bool}` (see `ipc::IpcInfo`)
 //! * `logs/native-host.log` (+ `.1`) — host log (rotated at 1 MiB)
 //! * `native-messaging/` — host manifests written by [`crate::registration`] (Windows)
-//! * `app-path` — optional, written by the app: one absolute path of the app launcher
+//! * `crazy-diamond-app-path` — optional, written by the app: one absolute path of the app launcher
 //!   (e.g. `$APPIMAGE`); used by the host to auto-launch the app
 //! * `bin/prism-native-host` — copy of the host made by AppImage builds (stable path for manifests)
 
@@ -34,8 +34,9 @@ pub const APP_PATH_ENV: &str = "PRISM_APP_PATH";
 /// Env var that enables debug logging in the host.
 pub const DEBUG_ENV: &str = "PRISM_HOST_DEBUG";
 
-/// Name of the IPC discovery file inside the data dir.
-pub const IPC_FILE_NAME: &str = "ipc.json";
+/// Name of the IPC discovery file inside the data dir (`prism_core::paths::IPC_FILE_NAME`). Not
+/// `ipc.json`: Prism shares the data dir and writes that one.
+pub const IPC_FILE_NAME: &str = "crazy-diamond-ipc.json";
 
 fn non_empty(v: Option<OsString>) -> Option<OsString> {
     v.filter(|s| !s.is_empty())
@@ -136,7 +137,8 @@ fn home_dir_os() -> Option<OsString> {
 /// Name of the file (inside the data dir) in which the app records the
 /// absolute path of its launcher (e.g. the `$APPIMAGE` file, whose mount path
 /// changes on every run). One UTF-8 line, surrounding whitespace ignored.
-pub const APP_PATH_FILE_NAME: &str = "app-path";
+/// Not `app-path`: Prism's host reads that one, and would start Crazy Diamond for Prism.
+pub const APP_PATH_FILE_NAME: &str = "crazy-diamond-app-path";
 
 /// Resolution of the app executable to launch (pure, testable):
 /// 1. `env_override` (`PRISM_APP_PATH`) if non-empty;

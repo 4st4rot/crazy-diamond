@@ -1,7 +1,7 @@
 # prism-native-host
 
 Tiny Rust binary (≈1 MB, starts and answers in a few ms) that browsers start through
-**native messaging** (`dev.prism.host`). It relays every message from the Prism extension
+**native messaging** (`io.github.sxdot.crazy_diamond`). It relays every message from the Prism extension
 to the running Prism app over loopback HTTP and writes the app's reply back.
 
 The crate is also a **library** the app core reuses (`default-features = false` drops the
@@ -16,7 +16,7 @@ prism-native-host = { path = "../prism-native-host", default-features = false }
 | `registration` | `register(&RegisterOptions) -> Result<Vec<BrowserStatus>>`, `unregister(&[Browser], &Locations)`, `status(&[Browser], host_path, &Locations) -> Vec<BrowserStatus>` — the "Browser integration → Repair" page. Idempotent and fast: call `register` on every app start (self-healing). |
 | `paths` | `data_dir()`, `ipc_file()`, `logs_dir()`, `manifests_dir()`, `app_executable()` — the location contract below. |
 | `framing`, `protocol` | Native messaging framing and the envelope/error-code rules. |
-| constants | `HOST_NAME = "dev.prism.host"`, `CHROME_EXTENSION_ID = "mmcdeiglkbfbicdjboocmhehodogilfl"`, `FIREFOX_EXTENSION_ID = "prism@prismdl.site"` (the ID used before 1.1.6 is no longer allowed: it belongs to someone else on Firefox Add-ons), `caller_allowed` (the host serves only these extensions, plus IDs in `PRISM_EXTENSION_IDS`), `HOST_BINARY_NAME`, `APP_BINARY_NAME`. |
+| constants | `HOST_NAME = "io.github.sxdot.crazy_diamond"`, `CHROME_EXTENSION_ID = "bnolndildobihgbpjfdmddgjnpfainhp"`, `FIREFOX_EXTENSION_ID = "crazy-diamond@sxdot.github.io"` (the ID used before 1.1.6 is no longer allowed: it belongs to someone else on Firefox Add-ons), `caller_allowed` (the host serves only these extensions, plus IDs in `PRISM_EXTENSION_IDS`), `HOST_BINARY_NAME`, `APP_BINARY_NAME`. |
 
 ```rust
 use prism_native_host::registration::{self, RegisterOptions, Browser};
@@ -45,7 +45,7 @@ Files in the data dir:
 | `ipc.json` | app | `{"port": u16, "token": "<hex, 64 chars recommended>", "pid": u32, "version": "x.y.z", "challenge": true}`. `challenge` (since 1.2.12): `GET /v1/health` with `X-Prism-Challenge: <hex>` answers `"proof"`, HMAC-SHA256 of `prism-ipc-health-v1:<challenge>` keyed with the token, and the host sends nothing until it checked one (a program that took the port of an app that quit without deleting the file can't make it). Without it the host goes on as before. Write it atomically (temp file + rename) **after** the IPC server listens; delete it on clean exit. The host `stat`s it on every request and re-reads it when it changes, so a removed file is detected instantly (a stale file pointing at a dead port costs one 600 ms connect timeout). |
 | `app-path` | app (optional) | One line: absolute path of the app launcher. Needed for AppImage (mount path changes every run): the app copies the host to `<data dir>/bin/prism-native-host` (stable path for the manifests) and writes `$APPIMAGE` here. Harmless on other OSes. |
 | `logs/native-host.log` (+ `.log.1`) | host | Rotated at 1 MiB. Debug lines only with `PRISM_HOST_DEBUG=1`. stdout is never used for anything but protocol frames. |
-| `native-messaging/dev.prism.host.chromium.json`, `…firefox.json` | `register` (Windows) | Host manifests the registry keys point to. |
+| `native-messaging/io.github.sxdot.crazy_diamond.chromium.json`, `…firefox.json` | `register` (Windows) | Host manifests the registry keys point to. |
 
 ## Relay behaviour
 
@@ -110,18 +110,18 @@ prism-native-host --version | --help
 ```
 
 Browsers: `chrome`, `chromium`, `edge`, `brave`, `vivaldi`, `opera`, `chrome-for-testing`,
-`firefox` (`all` = default). Default extension IDs: Chromium `mmcdeiglkbfbicdjboocmhehodogilfl`,
-Firefox `prism@prismdl.site`. The host also checks the caller the browser names and exits for any other extension; an extension built with an ID of its own needs that ID in `PRISM_EXTENSION_IDS` (comma separated) as well as `--extension-id-*` at registration.
+`firefox` (`all` = default). Default extension IDs: Chromium `bnolndildobihgbpjfdmddgjnpfainhp`,
+Firefox `crazy-diamond@sxdot.github.io`. The host also checks the caller the browser names and exits for any other extension; an extension built with an ID of its own needs that ID in `PRISM_EXTENSION_IDS` (comma separated) as well as `--extension-id-*` at registration.
 
 ## Where registration writes
 
 * **Windows** (per user, no admin): manifests in `<data dir>\native-messaging\`, registry
-  default value of `HKCU\Software\<vendor>\NativeMessagingHosts\dev.prism.host`:
+  default value of `HKCU\Software\<vendor>\NativeMessagingHosts\io.github.sxdot.crazy_diamond`:
   Chrome, Brave, Vivaldi, Opera → `Google\Chrome` (they read Chrome's key); Edge →
   `Microsoft\Edge`; Chromium and Chrome for Testing → `Chromium` (verified with Playwright's
   Chrome for Testing 156); Firefox, Zen and Waterfox → `Mozilla`. Unregistering a subset of browsers keeps a
   key that a browser outside that subset shares (e.g. `--browsers brave` keeps Chrome's key).
-* **Linux**: `dev.prism.host.json` in `$XDG_CONFIG_HOME` (default `~/.config`)
+* **Linux**: `io.github.sxdot.crazy_diamond.json` in `$XDG_CONFIG_HOME` (default `~/.config`)
   `/google-chrome`, `/google-chrome-beta`, `/google-chrome-unstable` (Chrome Dev),
   `/google-chrome-canary` (every Chrome channel reads only its own dir),
   `/google-chrome-for-testing`, `/chromium`, `/microsoft-edge`, `/BraveSoftware/Brave-Browser`,

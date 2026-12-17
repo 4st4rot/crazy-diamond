@@ -42,6 +42,9 @@ fn main() -> Result<()> {
     tracing_subscriber::fmt().with_env_filter("info").init();
     // The browser's native host starts us with --background: tray only, no window.
     let background = std::env::args().any(|a| a == "--background");
+    if browser::already_running(background) {
+        return Ok(());
+    }
 
     // The core is async; give it its own runtime and keep the UI on the main thread.
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -49,6 +52,9 @@ fn main() -> Result<()> {
         .enable_all()
         .build()?;
     let core = rt.block_on(Core::start(CoreOptions::default()))?;
+    // Listen before anything else: the browser extension that started us sends its request as soon
+    // as the core answers, well before the windows below exist. Events wait here until then.
+    let mut events = core.subscribe();
     browser::remember_app_path(&core);
     let boot = core.bootstrap();
 
@@ -90,7 +96,6 @@ fn main() -> Result<()> {
     }
 
     // Core events -> UI thread.
-    let mut events = core.subscribe();
     let c = core.clone();
     rt.spawn(async move {
         loop {

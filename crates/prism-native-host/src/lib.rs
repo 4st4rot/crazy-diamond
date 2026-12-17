@@ -31,20 +31,20 @@ pub mod ipc;
 #[cfg(feature = "host")]
 pub mod mcp;
 
-/// Native messaging host name (the manifest `name` and registry key name).
-pub const HOST_NAME: &str = "dev.prism.host";
+/// Native messaging host name (the manifest `name` and registry key name). Crazy Diamond has its
+/// own, so its extension and Prism's each reach only their own app.
+pub const HOST_NAME: &str = "io.github.sxdot.crazy_diamond";
 
 /// Human readable description written into the host manifest.
-pub const HOST_DESCRIPTION: &str = "Prism download manager browser integration";
+pub const HOST_DESCRIPTION: &str = "Crazy Diamond browser integration";
 
 /// Stable ID of the unpacked/dev Chromium extension. It is derived from the
 /// public key embedded in `extension/manifest` (`key`), see `extension/README.md`.
-pub const CHROME_EXTENSION_ID: &str = "mmcdeiglkbfbicdjboocmhehodogilfl";
+pub const CHROME_EXTENSION_ID: &str = "bnolndildobihgbpjfdmddgjnpfainhp";
 
-/// Gecko ID of the Firefox build (`browser_specific_settings.gecko.id`), the one listed on
-/// Firefox Add-ons. The ID used before 1.1.6 is no longer allowed (GHSA-v59w-jfj8-7pf6): it
-/// belongs to someone else on Firefox Add-ons, who could sign an extension with it.
-pub const FIREFOX_EXTENSION_ID: &str = "prism@prismdl.site";
+/// Gecko ID of the Firefox build (`browser_specific_settings.gecko.id`), from
+/// the Crazy Diamond extension's manifest. Prism's own extension is not allowed here.
+pub const FIREFOX_EXTENSION_ID: &str = "crazy-diamond@sxdot.github.io";
 
 /// Environment variable with more extension IDs the host serves, comma separated (for an
 /// extension built with an ID of its own and registered with `--extension-id-*`).
@@ -88,25 +88,29 @@ pub const HOST_BINARY_NAME: &str = "prism-native-host";
 
 /// File name of the app executable the host launches (it lives next to the host).
 #[cfg(windows)]
-pub const APP_BINARY_NAME: &str = "prism.exe";
+pub const APP_BINARY_NAME: &str = "crazy-diamond.exe";
 /// File name of the app executable the host launches (it lives next to the host).
 #[cfg(not(windows))]
-pub const APP_BINARY_NAME: &str = "prism";
+pub const APP_BINARY_NAME: &str = "crazy-diamond";
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn the_host_serves_only_prisms_extension() {
+    fn the_host_serves_only_crazy_diamonds_extension() {
         let none: &[String] = &[];
         assert!(caller_allowed(
+            Some("chrome-extension://bnolndildobihgbpjfdmddgjnpfainhp/"),
+            none
+        ));
+        assert!(caller_allowed(Some("crazy-diamond@sxdot.github.io"), none));
+        // Prism's own extension belongs to Prism.
+        assert!(!caller_allowed(Some("prism@prismdl.site"), none));
+        assert!(!caller_allowed(
             Some("chrome-extension://mmcdeiglkbfbicdjboocmhehodogilfl/"),
             none
         ));
-        assert!(caller_allowed(Some("prism@prismdl.site"), none));
-        // GHSA-v59w-jfj8-7pf6: the old Firefox ID belongs to someone else on Firefox Add-ons.
-        assert!(!caller_allowed(Some("prism@prism.dev"), none));
         assert!(!caller_allowed(
             Some("chrome-extension://abcdefghijklmnopabcdefghijklmnop/"),
             none
