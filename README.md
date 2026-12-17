@@ -90,7 +90,7 @@ Keep `prism-native-host.exe` next to `crazy-diamond.exe`: it is the bridge to th
 
 ## Browser integration
 
-The Crazy Diamond extension for Firefox and Chromium browsers sends downloads, videos and links to the
+The [Crazy Diamond extension](https://github.com/sxdot/crazy-diamond-extension) for Firefox and Chromium browsers sends downloads, videos and links to the
 app, and can start the app when it isn't running. It is JavaScript by necessity, so it is a separate
 project. Use **Settings › Browser › Connect browsers** once to link your browsers to the app.
 
