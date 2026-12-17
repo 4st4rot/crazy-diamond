@@ -154,6 +154,10 @@ pub fn wire(main: &MainWindow) {
         app().main.set_dialog("".into());
         delete_category(&id);
     });
+    // The title of the view the window opens on. `view-title` has an English default and no
+    // callback runs when the start view is the default one, so it is filled here, once the app
+    // (and its language) exists.
+    main.set_view_title(view_title(&main.get_view()).into());
 }
 
 /// After the list or selection changes: the toolbar's count.
@@ -204,13 +208,15 @@ fn delete_what(list: &[DownloadItem]) -> String {
 /// The delete prompt itself. `what` is already a finished phrase (a quoted name or a counted one),
 /// so the translation leaves it as it is.
 fn delete_text(what: &str, permanent: bool, use_trash: bool) -> String {
-    let args = [("what", what.to_string())];
     if permanent {
-        i18n::t_with("Remove {what} from the list for good.", &args)
+        i18n::t_with("Remove {what} from the list for good.", &[("what", what.to_string())])
     } else if use_trash {
-        i18n::t_with("Move {what} to the trash. You can restore them from there.", &args)
+        i18n::t_with(
+            "Move {what} to the trash. You can restore them from there.",
+            &[("what", what.to_string())],
+        )
     } else {
-        i18n::t_with("Remove {what} from the list.", &args)
+        i18n::t_with("Remove {what} from the list.", &[("what", what.to_string())])
     }
 }
 
@@ -654,6 +660,20 @@ mod tests {
         assert_eq!(view_title_for("finished", &[], &[]), "Finished");
         assert_eq!(view_title_for("trash", &[], &[]), "Trash");
         assert_eq!(view_title_for("elsewhere", &[], &[]), "");
+    }
+
+    /// The window opens on the default view ("all"), and `actions::wire` fills its title from
+    /// `view_title_for`. Slint's own default is the English "All downloads", so a Russian start
+    /// must not rely on a callback that only fires for non-default views.
+    #[test]
+    fn startup_view_title_follows_the_language() {
+        let _guard = crate::i18n::test_lock();
+        let list = crate::rows::List::new();
+        assert_eq!(list.view(), "all", "the default start view");
+        crate::i18n::apply("ru");
+        assert_eq!(view_title_for(&list.view(), &[], &[]), "Все скачивания");
+        crate::i18n::apply("en");
+        assert_eq!(view_title_for(&list.view(), &[], &[]), "All downloads");
     }
 
     /// A category or queue view shows the name the sidebar shows: the built-in name is translated

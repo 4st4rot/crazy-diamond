@@ -227,7 +227,7 @@ mod tests {
     fn tray_menu_follows_current_language() {
         let _guard = crate::i18n::test_lock();
         crate::i18n::apply("ru");
-        assert_eq!(menu_labels(), ["Показать Crazy Diamond", "Возобновить все", "Приостановить все", "Выйти"]);
+        assert_eq!(menu_labels(), ["Показать Crazy Diamond", "Продолжить все", "Приостановить все", "Выйти"]);
         crate::i18n::apply("en");
         assert_eq!(menu_labels(), ["Show Crazy Diamond", "Resume all", "Pause all", "Quit"]);
     }

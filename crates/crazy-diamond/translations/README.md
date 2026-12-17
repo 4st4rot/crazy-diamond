@@ -21,11 +21,14 @@ There are two ways a string reaches the screen, and both read these catalogs:
 
 `en.json` deliberately holds no static strings. A static English string is its
 own key, so the English UI needs no lookup and the code stays readable; keeping
-`en.json` to plural records makes it a strict subset of `ru.json`, which the
-catalog gate checks (`en` keys must all exist in `ru`).
+`en.json` to plural records makes it a strict subset of every non-English
+catalog, which the catalog gate checks (`en` keys must all exist in every other
+catalog).
 
-`build_utils/po.rs` converts every catalog except `en.json` into
-`<lang>/LC_MESSAGES/crazy-diamond.po` under `OUT_DIR`; `build.rs` hands that
+`build.rs` reads and validates every catalog (including `en.json`) and embeds the
+raw JSON of each one into a generated map in `$OUT_DIR/catalogs.rs`, which
+`src/i18n.rs` parses once on first use. It converts every catalog except `en.json`
+into `<lang>/LC_MESSAGES/crazy-diamond.po` under `OUT_DIR`; `build.rs` hands that
 directory to `slint-build`, which bundles it into the binary. Plural objects are
 skipped there — the UI has no plural-form `@tr` calls, and plural lookups happen
 in Rust through `i18n::tn`, which reads the JSON. The PO header carries the
@@ -49,14 +52,18 @@ for a displayed string finds both the code and every translation of it.
 ## English fallback
 
 When a key is missing from the target language, `i18n::translate` logs a
-`tracing::warn!` and returns the key itself with its placeholders substituted.
-The UI therefore shows correct English instead of a raw identifier, and a
-partially translated catalog still works. The same rule applies to a plural key
-whose selected form is missing: `other`, then `many`, then the key.
+`tracing::warn!` (once per language and key) and returns the key itself with its
+placeholders substituted. The UI therefore shows correct English instead of a
+raw identifier, and a partially translated catalog still works. English itself
+is the source language: a key missing from `en.json` is returned with its
+placeholders substituted without a warning, while the plural records `en.json`
+does hold are still looked up. The same rule applies to a plural key whose
+selected form is missing: `other`, then `many`, then the key.
 
 The catalog gate turns this fallback into a test failure for the checked-in
 languages: `cargo test -p crazy-diamond` fails when a key found in `ui/` or
-`src/` is missing from `ru.json` or carries different placeholders.
+`src/` is missing from any non-English catalog or carries different
+placeholders.
 
 ## Plural records
 
@@ -128,8 +135,9 @@ translation. The gate fails on any PUA code point in either catalog.
 
 ## Supported languages
 
-`i18n::LANGUAGES` is the single list of what the Settings page offers and what
-locales are recognised:
+`i18n::LANGUAGES` (re-exported from `src/languages.rs`, the list shared with
+`build.rs`) is the single list of what the Settings page offers and what locales
+are recognised:
 
 | Code | Name | Notes |
 |---|---|---|
@@ -137,37 +145,48 @@ locales are recognised:
 | `en` | English | Source language; `en.json` holds the plural records. |
 | `ru` | Русский | Full catalog; `ru.json` holds static strings and plural objects. |
 
-The gate requires a non-empty `translations/<code>.json` for every non-empty
-code in that list; the empty code is the system default, not a language, and has
-no catalog of its own.
+The gate and the build script require a non-empty `translations/<code>.json`
+for every non-empty code in that list, and reject a `*.json` file whose code is
+not in it; the empty code is the system default, not a language, and has no
+catalog of its own. The build script regenerates `$OUT_DIR/catalogs.rs` and the
+PO files from the same list, so adding a language needs no hard-coded list in
+`i18n.rs`.
 
 ### Adding a language
 
-1. `translations/<code>.json`: copy `ru.json`, keep every key byte for byte, and
-   translate the values. Plural forms follow the categories of the new language;
-   fill in the forms the gate requires (see “Plural records” above).
-2. Add `("<code>", "Its own name")` to `i18n::LANGUAGES` in `src/i18n.rs`. The
-   Settings page and the locale resolver pick it up from there.
-3. Add the code to `plural_forms()` in `build_utils/po.rs` so the generated PO
-   header declares that language's gettext plural rule (Russian's
-   `nplurals=3; plural=(…)` is there as the model; an unknown code gets
-   `nplurals=2; plural=(n != 1);`).
-4. Extend `i18n::plural_category` in `src/i18n.rs` if the language's categories
-   differ from English's `one`/`other`: an unknown language maps every count to
-   `other`, which is only correct for languages with a single plural form.
-5. Run `CXX=… cargo test -p crazy-diamond`: the catalog gate checks the new
-   catalog for missing keys, placeholder mismatches, incomplete plural forms,
-   private-use glyphs and empty catalogs, and the PO tests cover the header.
-6. Switch the language in Settings › General and walk through the windows; the
+1. Add `("<code>", "Its own name")` to `LANGUAGES` in `src/languages.rs`. The
+   Settings page, the locale resolver, the build script and the gate pick it up
+   from there.
+2. Create `translations/<code>.json`: copy `ru.json`, keep every key byte for
+   byte, and translate the values. Plural forms follow the categories of the new
+   language; fill in the forms the gate requires (see “Plural records” above).
+   `en.json` stays plural records only.
+3. Add the code's plural rule to `build_utils/po.rs` (`plural_forms()`) so the
+   generated PO header declares that language's gettext plural rule, and extend
+   `i18n::plural_category` and `i18n::tests::required_plural_forms` in
+   `src/i18n.rs` if the language's categories differ from English's `one`/
+   `other`. The defaults are `other` for every count and the single required form
+   `["other"]`, which is only correct for languages with a single plural form.
+4. Run `CXX=… cargo test -p crazy-diamond`: the catalog gate checks every
+   non-empty code in `LANGUAGES` for missing keys, placeholder mismatches,
+   incomplete plural forms, private-use glyphs and empty catalogs, and the PO and
+   build-script tests cover the header and validation. The build script also
+   fails on a missing or stray catalog.
+5. Switch the language in Settings › General and walk through the windows; the
    phrase-by-phrase result is the review that no test can do.
 
 ## Where the gate lives
 
 `i18n::tests::slint_and_rust_keys_exist_with_valid_shapes_and_placeholders`
 (in `src/i18n.rs`) scans `ui/*.slint` for `@tr` keys and `src/*.rs` for
-`t`/`t_with`/`tn` keys, then checks every key against `ru.json` (and the plural
-keys against `en.json` too). Its helpers have unit tests of their own, so a
-scanner that stops finding keys fails loudly instead of passing vacuously.
+`t`/`t_with`/`tn` keys, then checks every key against every non-English catalog
+in `LANGUAGES` and every plural key against all catalogs, `en.json` included. It
+also checks catalog presence and non-emptiness, private-use glyphs, the `en.json`
+plural-only policy and the `en.json` subset of every other catalog. The checks
+and the scanners are pure helpers with unit tests of their own (including a
+synthetic third language `de` and damaged catalogs), so a scanner that stops
+finding keys or a validator that stops catching damage fails loudly instead of
+passing vacuously.
 
 ## Attribution
 

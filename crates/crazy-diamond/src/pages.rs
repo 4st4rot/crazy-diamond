@@ -78,8 +78,13 @@ pub fn open_queue(id: &str) {
     m.set_q_after(after);
     m.set_q_command(command.into());
     let next = a.core.next_schedule_runs().into_iter().find(|(qid, _)| *qid == q.id).and_then(|(_, t)| t);
-    m.set_q_next(next.map(|t| i18n::t_with("Next start: {t}", &[("t", t)])).unwrap_or_default().into());
+    m.set_q_next(next_start_text(next).into());
     crate::actions::open_queue_dialog();
+}
+
+/// The queue editor's "Next start: {t}" line, empty when the queue has no next run.
+fn next_start_text(next: Option<String>) -> String {
+    next.map(|t| i18n::t_with("Next start: {t}", &[("t", t)])).unwrap_or_default()
 }
 
 /// The editor's Save.
@@ -200,6 +205,19 @@ pub fn reload_queues() {
     load_queues(&app().core.queues());
 }
 
+/// The language changed while the queue editor is open: its "Next start" line is a plain string
+/// handed to the UI, so rebuild it from the current schedule for the queue being edited.
+pub fn retranslate() {
+    let a = app();
+    let m = &a.main;
+    if m.get_dialog() != "queue" {
+        return;
+    }
+    let id = m.get_q_id().to_string();
+    let next = a.core.next_schedule_runs().into_iter().find(|(qid, _)| *qid == id).and_then(|(_, t)| t);
+    m.set_q_next(next_start_text(next).into());
+}
+
 pub fn load_settings(s: &Settings) {
     let m = &app().main;
     m.set_s_speed_limit_kb((s.downloads.speed_limit / 1024) as i32);
@@ -236,12 +254,24 @@ mod tests {
 
         crate::i18n::apply("ru");
         assert_eq!(schedule_text(&from), "с 02:00");
-        assert_eq!(schedule_text(&once), "с 02:00 на 2026-12-16");
-        assert_eq!(schedule_text(&days), "по расписанию Пн Ср");
+        assert_eq!(schedule_text(&once), "с 02:00 2026-12-16");
+        assert_eq!(schedule_text(&days), "по расписанию: Пн Ср");
         assert_eq!(schedule_text(&off), "");
 
         crate::i18n::apply("en");
         assert_eq!(schedule_text(&from), "from 02:00");
+    }
+
+    /// The queue editor's "Next start" line follows the language; no next run is empty.
+    #[test]
+    fn next_start_text_follows_current_language() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert_eq!(next_start_text(Some("2026-12-17 02:00".into())), "Следующий запуск: 2026-12-17 02:00");
+        assert_eq!(next_start_text(None), "");
+        crate::i18n::apply("en");
+        assert_eq!(next_start_text(Some("2026-12-17 02:00".into())), "Next start: 2026-12-17 02:00");
+        assert_eq!(next_start_text(None), "");
     }
 
     /// The Queues page translates the built-in queue's name (not a user's own "Main queue") and

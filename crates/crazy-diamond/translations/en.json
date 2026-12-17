@@ -126,5 +126,9 @@
   "Added {count} model files to the Hugging Face queue": {
     "one": "Added {count} model files to the Hugging Face queue",
     "other": "Added {count} model files to the Hugging Face queue"
+  },
+  "{n} of {total} files · {size}": {
+    "one": "{n} of {total} files · {size}",
+    "other": "{n} of {total} files · {size}"
   }
 }

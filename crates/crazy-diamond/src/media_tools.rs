@@ -41,10 +41,11 @@ fn target_label(name: &str) -> String {
 }
 
 /// A preset's name as a job row shows it. The stored label also goes into the result's file name,
-/// so it stays as it is — except the one preset whose name is an ordinary word.
+/// so it stays as it is — except the presets whose names are ordinary words.
 fn preset_label(label: &str) -> String {
     match label {
         "E-mail" => i18n::t("E-mail"),
+        "smaller" => i18n::t("smaller"),
         other => other.to_string(),
     }
 }
@@ -70,7 +71,12 @@ pub fn open_with(paths: Vec<PathBuf>) {
 fn job_row(j: &MediaJob) -> JobRow {
     let what = match &j.op {
         MediaOp::Convert { target, .. } => i18n::t_with("to {format}", &[("format", target.ext().to_uppercase())]),
-        MediaOp::Shrink { label, .. } => i18n::t_with("smaller ({label})", &[("label", preset_label(label))]),
+        // The custom shrink preset's stored label is the word "smaller", not a named preset: show
+        // the word itself, not "smaller (smaller)".
+        MediaOp::Shrink { label, .. } if label == "smaller" => i18n::t("smaller"),
+        MediaOp::Shrink { label, .. } => {
+            i18n::t_with("smaller ({label})", &[("label", preset_label(label))])
+        }
         MediaOp::Zip => "ZIP".to_string(),
     };
     let status = status_text(j);
@@ -256,11 +262,34 @@ mod tests {
         assert_eq!(target_label("GIF"), "GIF");
         assert_eq!(preset_label("E-mail"), "Почта");
         assert_eq!(preset_label("Discord"), "Discord");
+        assert_eq!(preset_label("smaller"), "меньше");
         crate::i18n::apply("en");
         assert_eq!(status_label(&prism_core::media::JobState::Queued), "Waiting");
         assert_eq!(status_label(&prism_core::media::JobState::Cancelled), "Cancelled");
         assert_eq!(target_label("MP4 video"), "MP4 video");
         assert_eq!(preset_label("E-mail"), "E-mail");
+        assert_eq!(preset_label("smaller"), "smaller");
+    }
+
+    /// A custom shrink job shows the word itself, not "smaller (smaller)"; a named preset keeps
+    /// its "smaller (name)" shape. The stored label is never changed, since it names the output.
+    #[test]
+    fn shrink_job_rows_name_presets_and_custom() {
+        let _guard = crate::i18n::test_lock();
+        let custom = MediaJob {
+            op: MediaOp::Shrink { target_bytes: 1_048_576, label: "smaller".into() },
+            ..job(JobState::Done)
+        };
+        let preset = MediaJob {
+            op: MediaOp::Shrink { target_bytes: 25_000_000, label: "E-mail".into() },
+            ..job(JobState::Done)
+        };
+        crate::i18n::apply("ru");
+        assert_eq!(job_row(&custom).name.as_str(), "clip.mp4.zip · меньше");
+        assert_eq!(job_row(&preset).name.as_str(), "clip.mp4.zip · меньше (Почта)");
+        crate::i18n::apply("en");
+        assert_eq!(job_row(&custom).name.as_str(), "clip.mp4.zip · smaller");
+        assert_eq!(job_row(&preset).name.as_str(), "clip.mp4.zip · smaller (E-mail)");
     }
 
     /// A job's line: the figure while it works, both sizes when it is done, the reason when it

@@ -16,6 +16,7 @@ mod sound;
 mod lists;
 mod grab;
 mod i18n;
+mod languages;
 mod media_tools;
 mod models;
 mod mini;
@@ -77,7 +78,8 @@ fn main() -> Result<()> {
     media_tools::wire(&state.main);
     state.main.on_open_models(|| models::open(""));
     state.main.on_toggle_mini(mini::toggle);
-    // Open on the list the user picked.
+    // Open on the list the user picked. `actions::wire` has already put the default view's title
+    // up, so a start view of "all" needs no callback; "unfinished" rebuilds the list and the title.
     if boot.settings.appearance.start_view == "unfinished" {
         state.main.invoke_set_view("unfinished".into());
     }

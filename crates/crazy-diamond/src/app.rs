@@ -149,8 +149,12 @@ pub fn show_main() {
 /// The language changed: rebuild the strings the UI cannot refresh by copying values.
 /// Later modules add their own hooks here (list rows, status bar, …).
 pub fn retranslate() {
+    // A toast is a finished sentence in the old language; drop it first so a message a hook below
+    // sets in the new language survives.
+    app().main.set_message("".into());
     crate::settings_page::relabel();
     crate::pages::reload_queues();
+    crate::pages::retranslate();
     app().list.relocalize();
     crate::tray::reload();
     crate::status_bar();

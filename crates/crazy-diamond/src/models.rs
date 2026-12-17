@@ -71,10 +71,12 @@ fn count(n: Option<u64>) -> String {
     }
 }
 
-/// How many of the model's files are picked and what they weigh.
+/// How many of the model's files are picked and what they weigh. The agreement follows the total,
+/// like the batch window's pick summary (`tn` counts the total).
 pub fn summary_text(files: usize, total: usize, size: u64) -> String {
-    i18n::t_with(
+    i18n::tn(
         "{n} of {total} files · {size}",
+        total as i64,
         &[("n", files.to_string()), ("total", total.to_string()), ("size", bytes(size))],
     )
 }
@@ -359,12 +361,37 @@ mod tests {
     fn model_and_grab_summary_follow_language() {
         let _guard = crate::i18n::test_lock();
         crate::i18n::apply("ru");
-        assert!(summary_text(3, 10, 2048).starts_with("3 из 10 файлов · "));
+        assert_eq!(summary_text(3, 10, 2048), "3 из 10 файлов · 2.0 KB");
+        assert_eq!(summary_text(1, 1, 2048), "1 из 1 файла · 2.0 KB");
+        assert_eq!(summary_text(2, 2, 2048), "2 из 2 файлов · 2.0 KB");
+        assert_eq!(summary_text(5, 5, 2048), "5 из 5 файлов · 2.0 KB");
+        assert_eq!(summary_text(3, 21, 2048), "3 из 21 файла · 2.0 KB");
         assert!(crate::grab::finished_text(2, 10, false).starts_with("Готово."));
         assert!(crate::grab::finished_text(2, 10, true).starts_with("Остановлено."));
         crate::i18n::apply("en");
-        assert!(summary_text(3, 10, 2048).starts_with("3 of 10 files · "));
+        assert_eq!(summary_text(3, 10, 2048), "3 of 10 files · 2.0 KB");
+        assert_eq!(summary_text(1, 1, 2048), "1 of 1 files · 2.0 KB");
+        assert_eq!(summary_text(3, 21, 2048), "3 of 21 files · 2.0 KB");
         assert!(crate::grab::finished_text(2, 10, false).starts_with("Done."));
+    }
+
+    /// The gated line names the real Settings section and Hugging Face, not a section that does
+    /// not exist in this window.
+    #[test]
+    fn gated_line_names_the_real_settings_section() {
+        let _guard = crate::i18n::test_lock();
+        let repo = repo_fixture("/home/jam/models/owner--name");
+        crate::i18n::apply("ru");
+        let info = repo_texts(&repo, &[true, true]).info;
+        assert!(
+            info.contains(" · с ограниченным доступом (нужен токен доступа в «Настройках» › Hugging Face)"),
+            "{info}"
+        );
+        assert!(info.contains("Hugging Face"), "{info}");
+        assert!(!info.contains("Модели ИИ"), "{info}");
+        crate::i18n::apply("en");
+        let info = repo_texts(&repo, &[true, true]).info;
+        assert!(info.contains(" · gated (needs an access token in Settings › Hugging Face)"), "{info}");
     }
 
     /// A language change re-renders the panel's texts and nothing the user chose: the model's name

@@ -72,9 +72,18 @@ pub fn load() {
     m.set_st_hosts(bars(stats.hosts.iter().map(|h| (host_label(&h.key), h.files, h.bytes))));
     let cats = a.list.categories();
     m.set_st_categories(bars(stats.categories.iter().map(|c| {
-        let name = cats.iter().find(|x| x.id == c.key).map(|x| x.name.clone()).unwrap_or_else(|| c.key.clone());
-        (name, c.files, c.bytes)
+        (category_label(&cats, &c.key), c.files, c.bytes)
     })));
+}
+
+/// The label of a statistics category row: a built-in category is named as the sidebar names it
+/// (translated while it keeps its canonical name), a renamed or user category as it is stored, and
+/// an id this version does not know falls back to the stored key.
+fn category_label(cats: &[prism_core::model::Category], key: &str) -> String {
+    cats.iter()
+        .find(|c| c.id == key)
+        .map(crate::rows::category_display_name)
+        .unwrap_or_else(|| key.to_string())
 }
 
 /// The Statistics page number: `ui/main.slint` sets `root.page = 3` for its nav item (the
@@ -107,5 +116,40 @@ mod tests {
         crate::i18n::apply("en");
         assert_eq!(host_label(""), "Other");
         assert_eq!(bar_row("example.com".into(), 3, 1536, 1536).value.as_str(), "1.5 KB · 3 files");
+    }
+
+    /// A statistics category row shows a built-in category as the sidebar does (translated while
+    /// canonical), keeps a renamed or user category as stored, and falls back to the stored key
+    /// for an id this version does not know.
+    #[test]
+    fn category_labels_follow_the_sidebar_rules() {
+        use prism_core::model::Category;
+
+        let _guard = crate::i18n::test_lock();
+        let builtin = Category {
+            id: "video".into(),
+            name: "Video".into(),
+            icon: "cat-video".into(),
+            builtin: true,
+            ..Category::default()
+        };
+        let renamed = Category { name: "Movies".into(), ..builtin.clone() };
+        let custom = Category {
+            id: "x".into(),
+            name: "Video".into(),
+            builtin: false,
+            ..Category::default()
+        };
+        let cats = [builtin.clone(), renamed.clone(), custom.clone()];
+
+        crate::i18n::apply("ru");
+        assert_eq!(category_label(&cats, "video"), "Видео");
+        assert_eq!(category_label(&[renamed], "video"), "Movies");
+        assert_eq!(category_label(&[custom], "x"), "Video");
+        assert_eq!(category_label(&cats, "unknown-id"), "unknown-id");
+
+        crate::i18n::apply("en");
+        assert_eq!(category_label(&cats, "video"), "Video");
+        assert_eq!(category_label(&cats, "unknown-id"), "unknown-id");
     }
 }

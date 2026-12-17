@@ -24,6 +24,9 @@ pub struct List {
     index: RefCell<HashMap<String, usize>>,
     /// id -> last reported speed, for the total in the status bar.
     speeds: RefCell<HashMap<String, u64>>,
+    /// id -> the raw status and detail of the last progress tick, so a language change can
+    /// re-render an active row's status without waiting for the next tick.
+    live: RefCell<HashMap<String, (Status, Option<String>)>>,
     view: RefCell<String>,
     search: RefCell<String>,
     selected: RefCell<HashSet<String>>,
@@ -44,6 +47,7 @@ impl List {
             order: RefCell::default(),
             index: RefCell::default(),
             speeds: RefCell::default(),
+            live: RefCell::default(),
             view: RefCell::new("all".into()),
             search: RefCell::default(),
             selected: RefCell::default(),
@@ -63,6 +67,7 @@ impl List {
             let mut rows = self.rows.borrow_mut();
             map.clear();
             rows.clear();
+            self.live.borrow_mut().clear();
             for i in items {
                 rows.insert(i.id.clone(), self.item_row(i));
                 map.insert(i.id.clone(), i.clone());
@@ -98,19 +103,25 @@ impl List {
     pub fn relocalize(&self) {
         {
             let items = self.items.borrow();
+            let live = self.live.borrow();
             let mut rows = self.rows.borrow_mut();
             for (id, item) in items.iter() {
                 let mut row = self.item_row(item);
-                if let Some(prev) = rows.get(id)
-                    && item.status.is_active()
-                {
-                    // The stored item only knows its last saved byte count: the bar, the size
-                    // text and the detail line come from the last progress tick.
-                    row.progress = prev.progress;
-                    row.size = prev.size.clone();
-                    row.speed = prev.speed.clone();
-                    row.eta = prev.eta.clone();
-                    row.status = prev.status.clone();
+                if item.status.is_active() {
+                    if let Some(prev) = rows.get(id) {
+                        // The stored item only knows its last saved byte count: the bar, the size
+                        // text and the detail line come from the last progress tick.
+                        row.progress = prev.progress;
+                        row.size = prev.size.clone();
+                        row.speed = prev.speed.clone();
+                        row.eta = prev.eta.clone();
+                    }
+                    if let Some((status, detail)) = live.get(id) {
+                        // `detail` is the engine's own text (for example "Fetching metadata") and
+                        // stays as it is; a bare status is re-derived in the new language.
+                        row.status =
+                            detail.clone().unwrap_or_else(|| status_text(*status)).into();
+                    }
                 }
                 rows.insert(id.clone(), row);
             }
@@ -129,6 +140,16 @@ impl List {
     pub fn upsert(&self, item: &DownloadItem) {
         if !matches!(item.status, Status::Downloading | Status::Connecting | Status::Retrying) {
             self.speeds.borrow_mut().remove(&item.id);
+            self.live.borrow_mut().remove(&item.id);
+        } else {
+            let stale = self
+                .live
+                .borrow()
+                .get(&item.id)
+                .is_some_and(|(status, _)| *status != item.status);
+            if stale {
+                self.live.borrow_mut().remove(&item.id);
+            }
         }
         let old = self.items.borrow_mut().insert(item.id.clone(), item.clone());
         let mut row = self.item_row(item);
@@ -157,6 +178,7 @@ impl List {
 
     pub fn remove(&self, id: &str) {
         self.speeds.borrow_mut().remove(id);
+        self.live.borrow_mut().remove(id);
         self.items.borrow_mut().remove(id);
         self.rows.borrow_mut().remove(id);
         self.selected.borrow_mut().remove(id);
@@ -179,6 +201,7 @@ impl List {
             self.speeds.borrow_mut().remove(&p.id);
         }
         let Some(mut row) = self.rows.borrow().get(&p.id).cloned() else { return };
+        self.live.borrow_mut().insert(p.id.clone(), (p.status, p.detail.clone()));
         let size = p.size;
         row.progress = p.fraction.map(|f| f as f32).unwrap_or_else(|| fraction(p.downloaded, size));
         row.size = size_text(p.downloaded, size).into();
@@ -695,7 +718,7 @@ mod tests {
         assert_eq!(row.size.as_str(), "1.0 KB / 4.0 KB", "a running row keeps its live size text");
         assert_eq!(row.speed.as_str(), "2.0 KB/s", "a running row keeps its live speed");
         assert_eq!(row.eta.as_str(), "30s", "a running row keeps its live ETA");
-        assert_eq!(row.status.as_str(), "Downloading", "a running row keeps the text of its last tick");
+        assert_eq!(row.status.as_str(), "Скачивание", "a running row's bare status is translated");
         assert!(row.selected, "the selection survives the language change");
         // A row that is not running is re-derived from its item, status label included.
         assert_eq!(list.model().row_data(1).unwrap().status.as_str(), "Готово");
@@ -713,6 +736,50 @@ mod tests {
         assert_eq!(list.side_status.row_data(0).unwrap().label.as_str(), "All downloads");
         assert_eq!(list.side_categories.row_data(0).unwrap().label.as_str(), "Video");
         assert_eq!(list.side_queues.row_data(0).unwrap().label.as_str(), "Main queue");
+    }
+
+    /// An active row re-rendered after a language change uses the raw status of its last tick, not
+    /// the old rendered string; an engine detail of that tick survives as it is.
+    #[test]
+    fn active_row_relocalizes_status_and_keeps_raw_detail() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        let list = List::new();
+        let running = DownloadItem {
+            id: "a".into(),
+            url: "https://example.com/a.mp4".into(),
+            file_name: "a.mp4".into(),
+            status: Status::Downloading,
+            ..DownloadItem::default()
+        };
+        list.reset(&[running]);
+        list.progress(&Progress {
+            id: "a".into(),
+            status: Status::Downloading,
+            detail: None,
+            ..Progress::default()
+        });
+        list.relocalize();
+        assert_eq!(list.model().row_data(0).unwrap().status.as_str(), "Скачивание");
+
+        crate::i18n::apply("en");
+        list.relocalize();
+        assert_eq!(list.model().row_data(0).unwrap().status.as_str(), "Downloading");
+
+        list.progress(&Progress {
+            id: "a".into(),
+            status: Status::Downloading,
+            detail: Some("Fetching metadata".into()),
+            ..Progress::default()
+        });
+        crate::i18n::apply("ru");
+        list.relocalize();
+        assert_eq!(
+            list.model().row_data(0).unwrap().status.as_str(),
+            "Fetching metadata",
+            "the engine's detail is data and stays as it is"
+        );
+        crate::i18n::apply("en");
     }
 
     /// The status labels follow the language.

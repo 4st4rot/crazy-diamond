@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use prism_core::events::{BatchEntry, BatchInfo};
 use prism_core::manager::{BatchDecision, StartMode};
+use prism_core::model::Queue;
 use prism_torrent::{TorrentMeta, TorrentSource};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
@@ -39,12 +40,22 @@ fn heading_text(title: &str) -> String {
     }
 }
 
-/// How many of the files are picked and what they weigh.
+/// How many of the files are picked and what they weigh. The agreement follows the total (`tn`
+/// counts the total), so "1 of 1 files" becomes "1 из 1 файла".
 fn picked_text(n: usize, total: usize, size: u64) -> String {
-    i18n::t_with(
+    i18n::tn(
         "{n} of {total} files · {size}",
+        total as i64,
         &[("n", n.to_string()), ("total", total.to_string()), ("size", bytes(size))],
     )
+}
+
+/// The batch window's queue names in the user's language, in the order of the core's queues.
+fn queue_names(queues: &[Queue]) -> Vec<SharedString> {
+    queues
+        .iter()
+        .map(|q| SharedString::from(crate::rows::queue_display_name(q)))
+        .collect()
 }
 
 // ---------------------------------------------------------------- batch
@@ -119,9 +130,7 @@ pub fn open_batch(info: BatchInfo) {
     let a = app();
     w.set_heading(heading_text(&info.title).into());
     let queues = a.core.queues();
-    w.set_queues(ModelRc::new(VecModel::from(
-        queues.iter().map(|q| SharedString::from(q.name.as_str())).collect::<Vec<_>>(),
-    )));
+    w.set_queues(ModelRc::new(VecModel::from(queue_names(&queues))));
     let model = Rc::new(VecModel::default());
     w.set_rows(ModelRc::from(model.clone()));
 
@@ -578,9 +587,20 @@ pub fn completed(item: &prism_core::model::DownloadItem) {
 /// are made of, so the lines are built again in the new language. Nothing is shown, hidden, closed
 /// or asked of the core again.
 pub fn retranslate() {
+    // The queue list is plain strings too: rebuild it from the core's queues, keeping the
+    // window's selected queue by index. The queue ids are refreshed as well: the core may have
+    // added or removed queues while the window was open.
+    let queues = app().core.queues();
+    let names = queue_names(&queues);
+    let ids: Vec<String> = queues.iter().map(|q| q.id.clone()).collect();
     BATCHES.with(|b| {
         for batch in b.borrow_mut().values_mut() {
             batch.window.set_heading(heading_text(&batch.info.title).into());
+            let selected = batch.window.get_queue();
+            batch.window.set_queues(ModelRc::new(VecModel::from(names.clone())));
+            batch.queue_ids = ids.clone();
+            let max = (names.len() as i32 - 1).max(0);
+            batch.window.set_queue(selected.clamp(0, max));
             refill(batch);
         }
     });
@@ -612,8 +632,8 @@ mod tests {
         assert_eq!(added_text(1), "Добавлено 1 скачивание");
         assert_eq!(added_text(2), "Добавлено 2 скачивания");
         assert_eq!(added_text(5), "Добавлено 5 скачиваний");
-        assert_eq!(heading_text(""), "Скачать ссылки");
-        assert_eq!(heading_text("Download links"), "Скачать ссылки");
+        assert_eq!(heading_text(""), "Ссылки для скачивания");
+        assert_eq!(heading_text("Download links"), "Ссылки для скачивания");
         assert_eq!(heading_text("Links from clipboard"), "Ссылки из буфера обмена");
         assert_eq!(heading_text("My own title"), "My own title");
         assert_eq!(picked_text(3, 10, 2048), "3 из 10 файлов · 2.0 KB");
@@ -621,6 +641,40 @@ mod tests {
         assert_eq!(added_text(2), "Added 2 downloads");
         assert_eq!(heading_text("Download links"), "Download links");
         assert_eq!(picked_text(3, 10, 2048), "3 of 10 files · 2.0 KB");
+    }
+
+    /// The pick summary's agreement follows the total: Russian needs the singular/genitive
+    /// forms for 1 and 21, and English stays byte-identical in both of its forms.
+    #[test]
+    fn picked_text_agrees_with_the_total() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert_eq!(picked_text(1, 1, 2048), "1 из 1 файла · 2.0 KB");
+        assert_eq!(picked_text(2, 2, 2048), "2 из 2 файлов · 2.0 KB");
+        assert_eq!(picked_text(5, 5, 2048), "5 из 5 файлов · 2.0 KB");
+        assert_eq!(picked_text(3, 21, 2048), "3 из 21 файла · 2.0 KB");
+        crate::i18n::apply("en");
+        assert_eq!(picked_text(1, 1, 2048), "1 of 1 files · 2.0 KB");
+        assert_eq!(picked_text(3, 10, 2048), "3 of 10 files · 2.0 KB");
+    }
+
+    /// The batch window's queue list is shown in the user's language, like the sidebar's: the
+    /// built-in queue is translated while it keeps its canonical name, a renamed or user queue
+    /// shows its own name.
+    #[test]
+    fn queue_names_follow_the_language() {
+        let _guard = crate::i18n::test_lock();
+        let main = Queue { id: "main".into(), name: "Main queue".into(), builtin: true, ..Queue::default() };
+        let renamed = Queue { id: "main".into(), name: "Night".into(), builtin: true, ..Queue::default() };
+        let custom = Queue { id: "u".into(), name: "Mine".into(), builtin: false, ..Queue::default() };
+        crate::i18n::apply("ru");
+        let names: Vec<String> = queue_names(&[main.clone(), custom.clone()]).into_iter().map(|s| s.to_string()).collect();
+        assert_eq!(names, ["Основная очередь", "Mine"]);
+        let renamed_names: Vec<String> = queue_names(&[renamed]).into_iter().map(|s| s.to_string()).collect();
+        assert_eq!(renamed_names, ["Night"]);
+        crate::i18n::apply("en");
+        let names: Vec<String> = queue_names(&[main, custom]).into_iter().map(|s| s.to_string()).collect();
+        assert_eq!(names, ["Main queue", "Mine"]);
     }
 
     /// A finished download's line keeps the speed unit: the caller appends `/s` to the figure, in
