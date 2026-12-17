@@ -106,7 +106,8 @@ mod tests {
             "Не удалось очистить статистику: denied"
         );
         assert_eq!(backup::added_text(2), "Добавлено 2 скачивания");
-        // 5 is `many` in Russian, not `few`: only 2–4 (modulo 100) take the `few` form.
+        // 5 is `many` in Russian, not `few`: `few` is for numbers whose last digit is 2–4,
+        // except 12–14 (modulo 100).
         assert_eq!(backup::added_text(5), "Добавлено 5 скачиваний");
         // The tens and the teens turn on the modulo-100 clauses: 11 is `many` (a `n % 10 == 1`
         // rule would say `one`), 12 is `many` (a `n % 10 in 2..=4` rule would say `few`), and 21

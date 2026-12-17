@@ -71,9 +71,6 @@ pub fn open_with(paths: Vec<PathBuf>) {
 fn job_row(j: &MediaJob) -> JobRow {
     let what = match &j.op {
         MediaOp::Convert { target, .. } => i18n::t_with("to {format}", &[("format", target.ext().to_uppercase())]),
-        // The custom shrink preset's stored label is the word "smaller", not a named preset: show
-        // the word itself, not "smaller (smaller)".
-        MediaOp::Shrink { label, .. } if label == "smaller" => i18n::t("smaller"),
         MediaOp::Shrink { label, .. } => {
             i18n::t_with("smaller ({label})", &[("label", preset_label(label))])
         }
@@ -262,7 +259,7 @@ mod tests {
         assert_eq!(target_label("GIF"), "GIF");
         assert_eq!(preset_label("E-mail"), "Почта");
         assert_eq!(preset_label("Discord"), "Discord");
-        assert_eq!(preset_label("smaller"), "меньше");
+        assert_eq!(preset_label("smaller"), "свой размер");
         crate::i18n::apply("en");
         assert_eq!(status_label(&prism_core::media::JobState::Queued), "Waiting");
         assert_eq!(status_label(&prism_core::media::JobState::Cancelled), "Cancelled");
@@ -271,8 +268,9 @@ mod tests {
         assert_eq!(preset_label("smaller"), "smaller");
     }
 
-    /// A custom shrink job shows the word itself, not "smaller (smaller)"; a named preset keeps
-    /// its "smaller (name)" shape. The stored label is never changed, since it names the output.
+    /// A named preset keeps its "smaller (name)" shape, and a custom shrink job shows
+    /// "smaller (label)" in both languages too. The stored label is never changed, since it
+    /// names the output.
     #[test]
     fn shrink_job_rows_name_presets_and_custom() {
         let _guard = crate::i18n::test_lock();
@@ -285,10 +283,10 @@ mod tests {
             ..job(JobState::Done)
         };
         crate::i18n::apply("ru");
-        assert_eq!(job_row(&custom).name.as_str(), "clip.mp4.zip · меньше");
+        assert_eq!(job_row(&custom).name.as_str(), "clip.mp4.zip · меньше (свой размер)");
         assert_eq!(job_row(&preset).name.as_str(), "clip.mp4.zip · меньше (Почта)");
         crate::i18n::apply("en");
-        assert_eq!(job_row(&custom).name.as_str(), "clip.mp4.zip · smaller");
+        assert_eq!(job_row(&custom).name.as_str(), "clip.mp4.zip · smaller (smaller)");
         assert_eq!(job_row(&preset).name.as_str(), "clip.mp4.zip · smaller (E-mail)");
     }
 
