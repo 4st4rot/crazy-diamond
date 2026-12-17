@@ -132,7 +132,7 @@ fn ipc_json_challenge(port: u16) -> String {
 
 fn spawn_host(data_dir: &Path, app_path: &Path) -> Child {
     Command::new(env!("CARGO_BIN_EXE_prism-native-host"))
-        .arg("chrome-extension://mmcdeiglkbfbicdjboocmhehodogilfl/")
+        .arg("chrome-extension://bnolndildobihgbpjfdmddgjnpfainhp/")
         .arg("--parent-window=0")
         .env("PRISM_DATA_DIR", data_dir)
         .env("PRISM_APP_PATH", app_path)
@@ -177,7 +177,7 @@ fn missing_app(dir: &Path) -> PathBuf {
 fn relays_messages_long_lived_port() {
     let mock = start_mock();
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("ipc.json"), ipc_json(mock.port)).unwrap();
+    std::fs::write(dir.path().join(prism_native_host::paths::IPC_FILE_NAME), ipc_json(mock.port)).unwrap();
     let mut child = spawn_host(dir.path(), &missing_app(dir.path()));
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = child.stdout.take().unwrap();
@@ -299,7 +299,7 @@ fn one_shot_and_app_not_running() {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let dead = l.local_addr().unwrap().port();
     drop(l);
-    std::fs::write(dir.path().join("ipc.json"), ipc_json(dead)).unwrap();
+    std::fs::write(dir.path().join(prism_native_host::paths::IPC_FILE_NAME), ipc_json(dead)).unwrap();
     let mut child = spawn_host(dir.path(), &missing_app(dir.path()));
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = child.stdout.take().unwrap();
@@ -320,7 +320,7 @@ fn one_shot_and_app_not_running() {
 fn answers_for(args: &[&str], extra_ids: Option<&str>) -> bool {
     let mock = start_mock();
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("ipc.json"), ipc_json(mock.port)).unwrap();
+    std::fs::write(dir.path().join(prism_native_host::paths::IPC_FILE_NAME), ipc_json(mock.port)).unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_prism-native-host"));
     cmd.args(args)
         .env("PRISM_DATA_DIR", dir.path())
@@ -359,22 +359,21 @@ fn answers_for(args: &[&str], extra_ids: Option<&str>) -> bool {
 }
 
 #[test]
-fn only_prisms_extension_is_served() {
-    // GHSA-v59w-jfj8-7pf6: an extension with the old Firefox ID (someone else's on Firefox
-    // Add-ons) was let in by older manifests; the host turns away any caller but Prism's.
-    let ff_manifest = "/home/u/.mozilla/native-messaging-hosts/dev.prism.host.json";
+fn only_crazy_diamonds_extension_is_served() {
+    // Prism's own extension talks to Prism; this host turns it away like any other caller.
+    let ff_manifest = "/home/u/.mozilla/native-messaging-hosts/io.github.sxdot.crazy_diamond.json";
     assert!(answers_for(
         &[ff_manifest, prism_native_host::FIREFOX_EXTENSION_ID],
         None
     ));
     assert!(answers_for(
         &[
-            "chrome-extension://mmcdeiglkbfbicdjboocmhehodogilfl/",
+            "chrome-extension://bnolndildobihgbpjfdmddgjnpfainhp/",
             "--parent-window=0"
         ],
         None
     ));
-    assert!(!answers_for(&[ff_manifest, "prism@prism.dev"], None));
+    assert!(!answers_for(&[ff_manifest, "prism@prismdl.site"], None));
     assert!(!answers_for(
         &["chrome-extension://abcdefghijklmnopabcdefghijklmnop/"],
         None
@@ -391,7 +390,7 @@ fn wrong_token_is_unauthorized() {
     let mock = start_mock();
     let dir = tempfile::tempdir().unwrap();
     let bad = json!({"port": mock.port, "token": "nope", "pid": 1, "version": "x"}).to_string();
-    std::fs::write(dir.path().join("ipc.json"), bad).unwrap();
+    std::fs::write(dir.path().join(prism_native_host::paths::IPC_FILE_NAME), bad).unwrap();
     let mut child = spawn_host(dir.path(), &missing_app(dir.path()));
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = child.stdout.take().unwrap();
@@ -414,7 +413,7 @@ fn launches_app_when_missing() {
         let p = dir.path().join("fake-prism.cmd");
         std::fs::write(
             &p,
-            "@echo off\r\necho %*> \"%~dp0launched-args.txt\"\r\ncopy /y \"%~dp0ipc.ready\" \"%~dp0ipc.json\" >nul\r\n",
+            "@echo off\r\necho %*> \"%~dp0launched-args.txt\"\r\ncopy /y \"%~dp0ipc.ready\" \"%~dp0crazy-diamond-ipc.json\" >nul\r\n",
         )
         .unwrap();
         p
@@ -423,7 +422,7 @@ fn launches_app_when_missing() {
     let app = {
         use std::os::unix::fs::PermissionsExt;
         let p = dir.path().join("fake-prism.sh");
-        std::fs::write(&p, "#!/bin/sh\nd=$(dirname \"$0\")\necho \"$@\" > \"$d/launched-args.txt\"\ncp \"$d/ipc.ready\" \"$d/ipc.json\"\n").unwrap();
+        std::fs::write(&p, "#!/bin/sh\nd=$(dirname \"$0\")\necho \"$@\" > \"$d/launched-args.txt\"\ncp \"$d/ipc.ready\" \"$d/crazy-diamond-ipc.json\"\n").unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         p
     };
@@ -457,7 +456,7 @@ fn a_program_on_a_stale_port_gets_nothing() {
     let impostor = start_server(false);
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
-        dir.path().join("ipc.json"),
+        dir.path().join(prism_native_host::paths::IPC_FILE_NAME),
         ipc_json_challenge(impostor.port),
     )
     .unwrap();
@@ -487,7 +486,7 @@ fn a_program_on_a_stale_port_gets_nothing() {
 fn an_app_that_proves_itself_gets_the_messages() {
     let mock = start_mock();
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("ipc.json"), ipc_json_challenge(mock.port)).unwrap();
+    std::fs::write(dir.path().join(prism_native_host::paths::IPC_FILE_NAME), ipc_json_challenge(mock.port)).unwrap();
     let mut child = spawn_host(dir.path(), &missing_app(dir.path()));
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = child.stdout.take().unwrap();
@@ -523,7 +522,7 @@ fn a_launched_app_that_proves_itself_is_used() {
         let p = dir.path().join("fake-prism.cmd");
         std::fs::write(
             &p,
-            "@echo off\r\ncopy /y \"%~dp0ipc.ready\" \"%~dp0ipc.json\" >nul\r\n",
+            "@echo off\r\ncopy /y \"%~dp0ipc.ready\" \"%~dp0crazy-diamond-ipc.json\" >nul\r\n",
         )
         .unwrap();
         p
@@ -534,7 +533,7 @@ fn a_launched_app_that_proves_itself_is_used() {
         let p = dir.path().join("fake-prism.sh");
         std::fs::write(
             &p,
-            "#!/bin/sh\nd=$(dirname \"$0\")\ncp \"$d/ipc.ready\" \"$d/ipc.json\"\n",
+            "#!/bin/sh\nd=$(dirname \"$0\")\ncp \"$d/ipc.ready\" \"$d/crazy-diamond-ipc.json\"\n",
         )
         .unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();

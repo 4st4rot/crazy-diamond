@@ -40,8 +40,12 @@ pub fn database_path() -> PathBuf {
     data_dir().join("prism.db")
 }
 
+/// Where the running app publishes its port and token for `prism-native-host`. Crazy Diamond's own
+/// name: Prism shares the data directory and writes `ipc.json`.
+pub const IPC_FILE_NAME: &str = "crazy-diamond-ipc.json";
+
 pub fn ipc_file() -> PathBuf {
-    data_dir().join("ipc.json")
+    data_dir().join(IPC_FILE_NAME)
 }
 
 pub fn logs_dir() -> PathBuf {

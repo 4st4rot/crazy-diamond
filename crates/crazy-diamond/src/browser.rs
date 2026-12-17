@@ -1,4 +1,4 @@
-//! Browser integration: the upstream Prism extension talks to `prism-native-host`, which talks
+//! Browser integration: the Crazy Diamond extension talks to `prism-native-host`, which talks
 //! to the core's loopback IPC server. We register the host with the browsers and tell it where
 //! this app is, so it can start us in the background.
 
@@ -19,14 +19,22 @@ fn host_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(HOST))
 }
 
-/// Write `<data dir>/app-path`, so the native host launches Crazy Diamond (not upstream's
-/// `prism` binary) when a browser sends a link while we're not running.
+/// Write `<data dir>/crazy-diamond-app-path`, so the native host launches this copy of Crazy Diamond when a browser sends a link while we're not running.
 pub fn remember_app_path(core: &Core) {
     let Ok(exe) = std::env::current_exe() else { return };
     let file = core.data_dir().join(prism_native_host::paths::APP_PATH_FILE_NAME);
     if let Err(e) = std::fs::write(&file, format!("{}\n", exe.display())) {
         tracing::warn!("write {}: {e}", file.display());
     }
+}
+
+/// Whether another Crazy Diamond already runs on this data folder, for instance one the browser
+/// extension started in the tray. It is asked to show its window, unless we start in the background.
+pub fn already_running(background: bool) -> bool {
+    let msg = if background { r#"{"id":"start","type":"ping"}"# } else { r#"{"id":"start","type":"open"}"# };
+    prism_native_host::control::client()
+        .send(msg.as_bytes(), std::time::Duration::from_secs(5), false)
+        .is_ok()
 }
 
 pub fn connect() {
@@ -58,7 +66,7 @@ pub fn refresh_status() {
                 } else if b.registered && b.points_to_this_host {
                     "connected"
                 } else if b.registered {
-                    "connected to another Prism install"
+                    "connected to another copy"
                 } else {
                     "not connected"
                 };

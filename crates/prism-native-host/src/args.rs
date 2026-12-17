@@ -205,19 +205,19 @@ mod tests {
     #[test]
     fn firefox_invocation_is_host() {
         let inv = classify(&v(&[
-            r"C:\Users\u\AppData\Roaming\Prism\native-messaging\dev.prism.host.firefox.json",
-            "prism@prismdl.site",
+            r"C:\Users\u\AppData\Roaming\Prism\native-messaging\io.github.sxdot.crazy_diamond.firefox.json",
+            "crazy-diamond@sxdot.github.io",
         ]))
         .unwrap();
         assert_eq!(
             inv,
             Invocation::Host {
-                caller: Some("prism@prismdl.site".into())
+                caller: Some("crazy-diamond@sxdot.github.io".into())
             }
         );
         let inv = classify(&v(&[
-            "/home/u/.mozilla/native-messaging-hosts/dev.prism.host.json",
-            "prism@prismdl.site",
+            "/home/u/.mozilla/native-messaging-hosts/io.github.sxdot.crazy_diamond.json",
+            "crazy-diamond@sxdot.github.io",
         ]))
         .unwrap();
         assert!(matches!(inv, Invocation::Host { .. }));

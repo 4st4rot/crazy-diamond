@@ -40,6 +40,9 @@ fn main() -> Result<()> {
     tracing_subscriber::fmt().with_env_filter("info").init();
     // The browser's native host starts us with --background: tray only, no window.
     let background = std::env::args().any(|a| a == "--background");
+    if browser::already_running(background) {
+        return Ok(());
+    }
 
     // The core is async; give it its own runtime and keep the UI on the main thread.
     let rt = tokio::runtime::Builder::new_multi_thread()

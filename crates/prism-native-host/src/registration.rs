@@ -8,13 +8,13 @@
 //! Where things go:
 //!
 //! * **Windows** — two manifest files in `<data dir>/native-messaging/`
-//!   (`dev.prism.host.chromium.json` with `allowed_origins`,
-//!   `dev.prism.host.firefox.json` with `allowed_extensions`), and per-user
-//!   registry keys `HKCU\Software\<vendor>\NativeMessagingHosts\dev.prism.host`
+//!   (`io.github.sxdot.crazy_diamond.chromium.json` with `allowed_origins`,
+//!   `io.github.sxdot.crazy_diamond.firefox.json` with `allowed_extensions`), and per-user
+//!   registry keys `HKCU\Software\<vendor>\NativeMessagingHosts\io.github.sxdot.crazy_diamond`
 //!   whose default value is the manifest path:
 //!   Chrome/Brave/Vivaldi/Opera → `Google\Chrome`, Chromium and Chrome for Testing →
 //!   `Chromium`, Edge → `Microsoft\Edge`, Firefox → `Mozilla`.
-//! * **Linux** — `dev.prism.host.json` in each browser's `NativeMessagingHosts`
+//! * **Linux** — `io.github.sxdot.crazy_diamond.json` in each browser's `NativeMessagingHosts`
 //!   dir under `$XDG_CONFIG_HOME` (default `~/.config`), Firefox in
 //!   `~/.mozilla/native-messaging-hosts`, Waterfox in `~/.waterfox/native-messaging-hosts`
 //!   (and Firefox's). Flatpak browsers are detected and
@@ -200,7 +200,7 @@ pub struct BrowserStatus {
     pub installed: bool,
     /// `false` for setups native messaging can't reach (e.g. Flatpak browsers).
     pub supported: bool,
-    /// A valid `dev.prism.host` manifest is registered for this browser.
+    /// A valid `io.github.sxdot.crazy_diamond` manifest is registered for this browser.
     pub registered: bool,
     pub manifest_path: Option<PathBuf>,
     /// The registered manifest's `path` is the host executable we compared against.
@@ -1089,7 +1089,7 @@ mod tests {
         );
         assert_eq!(wf.allowed, crate::firefox_extension_ids());
         assert!(
-            home.join(".waterfox/native-messaging-hosts/dev.prism.host.json")
+            home.join(".waterfox/native-messaging-hosts/io.github.sxdot.crazy_diamond.json")
                 .exists()
         );
         assert_eq!("waterfox".parse::<Browser>().unwrap(), Browser::Waterfox);
@@ -1097,7 +1097,7 @@ mod tests {
         unregister(&[Browser::Waterfox], &loc).unwrap();
         assert!(
             !home
-                .join(".waterfox/native-messaging-hosts/dev.prism.host.json")
+                .join(".waterfox/native-messaging-hosts/io.github.sxdot.crazy_diamond.json")
                 .exists()
         );
         assert!(status(&[Browser::Firefox], &host, &loc)[0].registered);

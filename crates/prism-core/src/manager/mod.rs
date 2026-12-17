@@ -258,7 +258,7 @@ impl Core {
             let handler: Arc<dyn crate::ipc::IpcHandler> = Arc::new(core.clone());
             match crate::ipc::IpcServer::start(
                 handler,
-                &opts.data_dir.join("ipc.json"),
+                &opts.data_dir.join(paths::IPC_FILE_NAME),
                 crate::APP_VERSION,
             )
             .await

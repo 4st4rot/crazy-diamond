@@ -98,7 +98,7 @@ pub fn run(caller: Option<String>) -> i32 {
         .unwrap_or_default();
     if !crate::caller_allowed(caller.as_deref(), &extra) {
         log_info!(
-            "caller {} is not Prism's extension; exiting",
+            "caller {} is not Crazy Diamond's extension; exiting",
             caller.as_deref().unwrap_or("-")
         );
         return 1;
