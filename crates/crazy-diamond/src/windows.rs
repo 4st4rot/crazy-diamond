@@ -10,9 +10,10 @@ use prism_core::manager::{CaptureDecision, NewItem, StartMode, VideoDecision, Vi
 use prism_core::model::Status;
 use prism_core::settings::ConflictAction;
 use serde_json::{Value, json};
-use slint::{CloseRequestResponse, ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel};
 
-use crate::app::{CaptureState, VideoState, app, later, open_folder, pick_folder};
+use crate::app::{CaptureState, VideoState, ZipInfo, app, later, open_folder, pick_folder};
+use crate::i18n;
 use crate::rows;
 use crate::{CaptureWindow, DetailsWindow, MainWindow, Segment, VideoChoice, VideoWindow};
 
@@ -94,6 +95,7 @@ pub fn open_capture(info: CaptureInfo) {
         w.set_zip_open(true);
         w.set_zip_loading(true);
         let (core, i, weak) = (app().core.clone(), zi.clone(), zweak.clone());
+        let said = zi.clone();
         app().rt.spawn(async move {
             let r = core.zip_contents(&i).await;
             let _ = weak.upgrade_in_event_loop(move |w| {
@@ -111,7 +113,7 @@ pub fn open_capture(info: CaptureInfo) {
                             .collect();
                         w.set_zip_files(ModelRc::new(VecModel::from(rows)));
                     }
-                    Err(e) => w.set_zip_info(e.to_string().into()),
+                    Err(e) => set_zip_info(&said, ZipInfo::Raw(e.to_string())),
                 }
             });
         });
@@ -121,15 +123,14 @@ pub fn open_capture(info: CaptureInfo) {
     w.on_get_file(move |index| {
         let Some(w) = zweak.upgrade() else { return };
         let dir = std::path::PathBuf::from(w.get_folder().trim());
-        w.set_zip_info("Getting the file…".into());
+        set_zip_info(&zi, ZipInfo::Loading);
         let (core, i, weak) = (app().core.clone(), zi.clone(), zweak.clone());
+        let said = zi.clone();
         app().rt.spawn(async move {
             let r = core.extract_zip_file(&i, index as u32, &dir).await;
-            let _ = weak.upgrade_in_event_loop(move |w| {
-                w.set_zip_info(match r {
-                    Ok(p) => format!("Saved {}", p.display()),
-                    Err(e) => format!("Could not get the file: {e}"),
-                }.into());
+            let _ = weak.upgrade_in_event_loop(move |_w| match r {
+                Ok(p) => set_zip_info(&said, ZipInfo::Saved(p)),
+                Err(e) => set_zip_info(&said, ZipInfo::Failed(e.to_string())),
             });
         });
     });
@@ -153,6 +154,8 @@ pub fn open_capture(info: CaptureInfo) {
             window: w,
             shown_name: info.file_name.clone(),
             shown_dir: info.save_dir.display().to_string(),
+            info,
+            zip_info: ZipInfo::None,
         },
     );
 }
@@ -173,26 +176,55 @@ pub fn update_capture(info: CaptureInfo) {
         w.set_folder(dir.as_str().into());
         st.shown_dir = dir;
     }
-    fill_capture(w, &info);
+    // Kept so a language change can re-fill the window without another probe.
+    st.info = info;
+    fill_capture(w, &st.info);
 }
 
 fn fill_capture(w: &CaptureWindow, info: &CaptureInfo) {
-    let mut size = match info.size {
-        Some(s) => rows::bytes(s),
-        None => "Size unknown".into(),
-    };
-    if info.resumable == Some(false) {
-        size.push_str(" · can't be resumed");
-    }
-    if let Some(other) = &info.already {
-        let _ = other;
-        size.push_str(" · already in your list");
-    }
-    w.set_size_text(size.into());
+    w.set_size_text(capture_size_text(info).into());
     w.set_info(info.probe_error.clone().unwrap_or_default().into());
     w.set_probing(info.probing);
     w.set_needs_auth(info.needs_auth);
     w.set_exists(info.exists);
+}
+
+/// The "Download file" window's archive line, in the language in force. A path and the core's
+/// error wording are not translated.
+fn zip_info_text(info: &ZipInfo) -> String {
+    match info {
+        ZipInfo::None => String::new(),
+        ZipInfo::Loading => i18n::t("Getting the file…"),
+        ZipInfo::Saved(path) => i18n::t_with("Saved {path}", &[("path", path.display().to_string())]),
+        ZipInfo::Failed(e) => i18n::t_with("Could not get the file: {e}", &[("e", e.clone())]),
+        ZipInfo::Raw(text) => text.clone(),
+    }
+}
+
+/// Store the archive line and show it. A window that is already gone is ignored.
+fn set_zip_info(id: &str, info: ZipInfo) {
+    let a = app();
+    let mut captures = a.captures.borrow_mut();
+    let Some(st) = captures.get_mut(id) else { return };
+    st.zip_info = info;
+    st.window.set_zip_info(zip_info_text(&st.zip_info).into());
+}
+
+/// The size line of the "Download file" window: the size, whether the server can resume the file,
+/// and whether it is already in the list. A byte count comes from `rows::bytes` and is not
+/// translated.
+fn capture_size_text(info: &CaptureInfo) -> String {
+    let mut size = match info.size {
+        Some(s) => rows::bytes(s),
+        None => i18n::t("Size unknown"),
+    };
+    if info.resumable == Some(false) {
+        size.push_str(&i18n::t(" · can't be resumed"));
+    }
+    if info.already.is_some() {
+        size.push_str(&i18n::t(" · already in your list"));
+    }
+    size
 }
 
 fn confirm_capture(id: &str, mode: StartMode) {
@@ -311,10 +343,9 @@ fn refresh_details(w: &DetailsWindow, id: &str) {
     w.set_size_text(rows::size_text(downloaded, size).into());
     w.set_speed_text(if speed > 0 { format!("{}/s", rows::bytes(speed)) } else { "–".into() }.into());
     w.set_eta_text(p.and_then(|p| p.eta_secs).map(rows::eta).unwrap_or_else(|| "–".into()).into());
-    w.set_connections_text(match &d.torrent {
-        Some(t) => format!("{} peers", t.peers.len()),
-        None => p.map(|p| p.connections).unwrap_or(0).to_string(),
-    }.into());
+    let peers = d.torrent.as_ref().map(|t| t.peers.len());
+    let connections = p.map(|p| p.connections).unwrap_or(0);
+    w.set_connections_text(connections_text(peers, connections).into());
     w.set_progress(match (status, p.and_then(|p| p.fraction)) {
         (Status::Completed, _) => 1.0,
         (_, Some(f)) => f as f32,
@@ -351,9 +382,9 @@ fn refresh_details(w: &DetailsWindow, id: &str) {
         match &t.pieces {
             Some(p) => {
                 w.set_pieces(ModelRc::new(VecModel::from(p.map.clone())));
-                w.set_pieces_text(format!("{} of {}", p.done, p.total).into());
+                w.set_pieces_text(pieces_text(p.done, p.total).into());
             }
-            None => w.set_pieces_text("Getting the torrent's details…".into()),
+            None => w.set_pieces_text(i18n::t("Getting the torrent's details…").into()),
         }
         let peers: Vec<crate::PeerRow> = t
             .peers
@@ -371,6 +402,20 @@ fn refresh_details(w: &DetailsWindow, id: &str) {
     let (graph, max) = speed_graph(&d.speed_history, w.get_graph_aspect());
     w.set_graph(graph.into());
     w.set_graph_max(if max > 0 { format!("{}/s", rows::bytes(max)) } else { String::new() }.into());
+}
+
+/// The details window's connection count: a torrent counts its peers, anything else counts its
+/// open connections. A plain count is a number, not a phrase.
+fn connections_text(peers: Option<usize>, connections: u32) -> String {
+    match peers {
+        Some(n) => i18n::tn("{count} peers", n as i64, &[]),
+        None => connections.to_string(),
+    }
+}
+
+/// The torrent's pieces line, in the language in force.
+fn pieces_text(done: u32, total: u32) -> String {
+    i18n::t_with("{done} of {total}", &[("done", done.to_string()), ("total", total.to_string())])
 }
 
 /// SVG path of a speed history in a 100 x 100 box, and the highest speed in it.
@@ -394,7 +439,8 @@ fn speed_graph(history: &[u64], aspect: f32) -> (String, u64) {
 
 // ---------------------------------------------------------------- "Download video"
 
-/// The picks offered for a playlist (the same for every video in it), as upstream does.
+/// The picks offered for a playlist (the same for every video in it), as upstream does. The
+/// words follow the language; a resolution and a bitrate are technical and stay as they are.
 fn playlist_choices() -> Vec<Value> {
     let v = |id: &str, label: &str, sub: &str, height: u32| {
         json!({"id": id, "kind": "video", "label": label, "subLabel": sub, "height": height})
@@ -402,14 +448,19 @@ fn playlist_choices() -> Vec<Value> {
     let a = |id: &str, label: &str, sub: &str, fmt: &str| {
         json!({"id": id, "kind": "audio", "label": label, "subLabel": sub, "audioFormat": fmt})
     };
-    let mut best = v("best", "Best available", "Highest resolution per video", 0);
+    let mut best = v(
+        "best",
+        &i18n::t("Best available"),
+        &i18n::t("Highest resolution per video"),
+        0,
+    );
     best.as_object_mut().map(|o| o.remove("height"));
     vec![
         best,
-        v("v1080", "1080p", "or the closest below", 1080),
-        v("v720", "720p", "smaller files", 720),
-        v("v480", "480p", "smaller files", 480),
-        v("v360", "360p", "smaller files", 360),
+        v("v1080", "1080p", &i18n::t("or the closest below"), 1080),
+        v("v720", "720p", &i18n::t("smaller files"), 720),
+        v("v480", "480p", &i18n::t("smaller files"), 480),
+        v("v360", "360p", &i18n::t("smaller files"), 360),
         a("a-mp3", "MP3", "320 kbps", "mp3"),
         a("a-m4a", "M4A", "", "m4a"),
         a("a-opus", "Opus", "", "opus"),
@@ -472,49 +523,136 @@ pub fn open_video(v: VideoCapture) {
             probe: None,
             choices: Vec::new(),
             preselected: v.preselected,
+            title: v.title.unwrap_or_default(),
+            playlist_videos: None,
+            error: None,
         },
     );
+}
+
+/// What a video window shows, derived from its stored state alone: no window needed, so a test
+/// can render it without a display.
+struct VideoView {
+    title: String,
+    info: String,
+    choices: Vec<Value>,
+    selected: i32,
+}
+
+/// The texts and the choices of a video window: a playlist puts its video count in the title, a
+/// failed probe puts its error in the info line, and `wanted`'s choice is selected.
+fn video_view(
+    title: &str,
+    playlist_videos: Option<usize>,
+    error: Option<&str>,
+    choices: &[Value],
+    wanted: Option<&str>,
+) -> VideoView {
+    if let Some(e) = error {
+        return VideoView {
+            title: title.to_string(),
+            info: i18n::t_with("Could not read this video: {e}", &[("e", e.to_string())]),
+            choices: Vec::new(),
+            selected: -1,
+        };
+    }
+    let shown = match playlist_videos {
+        Some(_) => playlist_choices(),
+        None => choices.to_vec(),
+    };
+    let selected = selected_index(&shown, wanted);
+    let title = match playlist_videos {
+        Some(n) => i18n::t_with(
+            "{title} ({count} videos)",
+            &[("title", title.to_string()), ("count", n.to_string())],
+        ),
+        None => title.to_string(),
+    };
+    VideoView { title, info: String::new(), choices: shown, selected }
+}
+
+/// The index a choice id has among the shown choices, or the first one when it is not there
+/// (`-1` when there is no choice at all).
+fn selected_index(choices: &[Value], wanted: Option<&str>) -> i32 {
+    if choices.is_empty() {
+        return -1;
+    }
+    let Some(wanted) = wanted else { return 0 };
+    choices
+        .iter()
+        .position(|c| c.get("id").and_then(Value::as_str) == Some(wanted))
+        .unwrap_or(0) as i32
+}
+
+/// The choices a single video's probe offers. A playlist's are built by `playlist_choices`, so
+/// they follow the language.
+fn probe_choices(probe: Option<&Value>) -> Vec<Value> {
+    probe
+        .and_then(|p| p.get("choices"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// One choice as the window's list shows it.
+fn choice_row(c: &Value) -> VideoChoice {
+    VideoChoice {
+        id: c.get("id").and_then(Value::as_str).unwrap_or_default().into(),
+        label: c.get("label").and_then(Value::as_str).unwrap_or_default().into(),
+        sub: c.get("subLabel").and_then(Value::as_str).unwrap_or_default().into(),
+    }
+}
+
+/// Fill a video window from the state it keeps: the probe's title or error, the choices, and
+/// `wanted`'s quality still selected. Only the words change with the language; the probe and the
+/// user's pick stay.
+fn render_video(st: &mut VideoState, wanted: Option<&str>) {
+    let view = video_view(
+        &st.title,
+        st.playlist_videos,
+        st.error.as_deref(),
+        &probe_choices(st.probe.as_ref()),
+        wanted,
+    );
+    {
+        let w = &st.window;
+        w.set_video_title(view.title.as_str().into());
+        w.set_info(view.info.as_str().into());
+        w.set_selected(view.selected);
+        let rows: Vec<VideoChoice> = view.choices.iter().map(choice_row).collect();
+        w.set_choices(ModelRc::from(Rc::new(VecModel::from(rows))));
+    }
+    st.choices = view.choices;
+}
+
+/// The id of the choice the window has selected, while the list still holds it.
+fn shown_choice(st: &VideoState) -> Option<String> {
+    let index = usize::try_from(st.window.get_selected()).ok()?;
+    st.choices.get(index)?.get("id")?.as_str().map(str::to_string)
 }
 
 fn video_probed(id: &str, result: Result<Value, String>) {
     let a = app();
     let mut videos = a.videos.borrow_mut();
     let Some(st) = videos.get_mut(id) else { return };
-    let w = &st.window;
-    w.set_loading(false);
-    let probe = match result {
-        Ok(p) => p,
-        Err(e) => return w.set_info(format!("Could not read this video: {e}").into()),
-    };
-    let title = probe.get("title").and_then(Value::as_str).unwrap_or_default();
-    if !title.is_empty() {
-        w.set_video_title(title.into());
+    st.window.set_loading(false);
+    match result {
+        Ok(probe) => {
+            let title = probe.get("title").and_then(Value::as_str).unwrap_or_default();
+            if !title.is_empty() {
+                st.title = title.to_string();
+            }
+            if probe.get("kind").and_then(Value::as_str) == Some("playlist") {
+                st.playlist_videos =
+                    Some(probe.get("entries").and_then(Value::as_array).map_or(0, Vec::len));
+            }
+            st.probe = Some(probe);
+            st.error = None;
+        }
+        Err(e) => st.error = Some(e),
     }
-    let choices = if probe.get("kind").and_then(Value::as_str) == Some("playlist") {
-        let n = probe.get("entries").and_then(Value::as_array).map_or(0, Vec::len);
-        w.set_info(SharedString::new());
-        w.set_video_title(format!("{title} ({n} videos)").into());
-        playlist_choices()
-    } else {
-        probe.get("choices").and_then(Value::as_array).cloned().unwrap_or_default()
-    };
-    let shown: Vec<VideoChoice> = choices
-        .iter()
-        .map(|c| VideoChoice {
-            id: c.get("id").and_then(Value::as_str).unwrap_or_default().into(),
-            label: c.get("label").and_then(Value::as_str).unwrap_or_default().into(),
-            sub: c.get("subLabel").and_then(Value::as_str).unwrap_or_default().into(),
-        })
-        .collect();
-    let pre = st
-        .preselected
-        .as_deref()
-        .and_then(|p| shown.iter().position(|c| c.id == p))
-        .unwrap_or(0);
-    w.set_selected(if shown.is_empty() { -1 } else { pre as i32 });
-    w.set_choices(ModelRc::from(Rc::new(VecModel::from(shown))));
-    st.choices = choices;
-    st.probe = Some(probe);
+    let wanted = st.preselected.clone();
+    render_video(st, wanted.as_deref());
 }
 
 fn download_video(id: &str) {
@@ -563,7 +701,7 @@ fn download_video(id: &str) {
     };
     match a.core.confirm_video(decision) {
         Ok(items) => {
-            a.main.set_message(format!("Added {} video download(s)", items.len()).into());
+            a.main.set_message(added_text(items.len()).into());
             close_video(id);
         }
         Err(e) => {
@@ -580,6 +718,46 @@ fn close_video(id: &str) {
     if let Some(st) = a.videos.borrow_mut().remove(id) {
         let _ = st.window.hide();
         later(move || drop(st));
+    }
+}
+
+/// The note a video download leaves in the main window's message area.
+fn added_text(count: usize) -> String {
+    i18n::t_with("Added {count} video download(s)", &[("count", count.to_string())])
+}
+
+/// The language changed: re-fill the texts of the windows of this module that are open, from the
+/// state each of them keeps. Nothing is shown, hidden or closed, and nothing is asked of the
+/// network again.
+pub fn retranslate() {
+    let a = app();
+    // "Download file": the stored probe holds every text the window shows.
+    for st in a.captures.borrow().values() {
+        fill_capture(&st.window, &st.info);
+        st.window.set_zip_info(zip_info_text(&st.zip_info).into());
+    }
+    // Details: `refresh_details` renders from the core's last state and closes a window whose item
+    // is gone, so it must run without a borrow of the map held here, and only for an item that is
+    // still there: a language change closes nothing.
+    let details: Vec<(String, slint::Weak<DetailsWindow>)> = a
+        .details
+        .borrow()
+        .iter()
+        .map(|(id, (w, _))| (id.clone(), w.as_weak()))
+        .collect();
+    for (id, weak) in details {
+        if a.core.item(&id).is_none() {
+            continue;
+        }
+        if let Some(w) = weak.upgrade() {
+            refresh_details(&w, &id);
+        }
+    }
+    // Video: the probe and the quality the user picked stay; only the words change, and a
+    // playlist's own choices are built again in the new language.
+    for st in a.videos.borrow_mut().values_mut() {
+        let wanted = shown_choice(st).or_else(|| st.preselected.clone());
+        render_video(st, wanted.as_deref());
     }
 }
 
@@ -601,5 +779,165 @@ mod tests {
         assert_eq!(picks[0]["id"], "best");
         assert!(picks[0].get("height").is_none());
         assert_eq!(picks[5]["audioFormat"], "mp3");
+    }
+
+    /// The playlist's own choices and a torrent's peer count are built when they are shown, so
+    /// they follow the language; a resolution and a bitrate stay as they are in both.
+    #[test]
+    fn video_choices_and_peer_count_follow_language() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        let picks = playlist_choices();
+        assert_eq!(picks[0]["label"], "Лучшее доступное");
+        assert_eq!(picks[0]["subLabel"], "Максимальное разрешение для каждого видео");
+        assert_eq!(picks[1]["label"], "1080p");
+        assert_eq!(picks[1]["subLabel"], "или ближайшее меньшее");
+        assert_eq!(picks[2]["subLabel"], "файлы меньше");
+        assert_eq!(picks[5]["label"], "MP3");
+        assert_eq!(picks[5]["subLabel"], "320 kbps");
+        assert_eq!(connections_text(Some(5), 5), "5 пиров");
+        crate::i18n::apply("en");
+        let picks = playlist_choices();
+        assert_eq!(picks[0]["label"], "Best available");
+        assert_eq!(picks[0]["subLabel"], "Highest resolution per video");
+        assert_eq!(picks[1]["subLabel"], "or the closest below");
+        assert_eq!(picks[2]["subLabel"], "smaller files");
+        assert_eq!(connections_text(Some(5), 5), "5 peers");
+    }
+
+    /// A torrent's peer count is a phrase and takes the plural forms of the language; a plain
+    /// download's connection count stays a bare number.
+    #[test]
+    fn details_connections_follow_language_and_count() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("en");
+        // English keeps the plural for one, as the source did: the words are byte-identical.
+        assert_eq!(connections_text(Some(0), 0), "0 peers");
+        assert_eq!(connections_text(Some(1), 1), "1 peers");
+        assert_eq!(connections_text(Some(12), 12), "12 peers");
+        assert_eq!(connections_text(None, 0), "0");
+        assert_eq!(connections_text(None, 4), "4");
+        assert_eq!(pieces_text(3, 10), "3 of 10");
+        crate::i18n::apply("ru");
+        assert_eq!(connections_text(Some(0), 0), "0 пиров");
+        assert_eq!(connections_text(Some(1), 1), "1 пир");
+        assert_eq!(connections_text(Some(3), 3), "3 пира");
+        assert_eq!(connections_text(Some(12), 12), "12 пиров");
+        assert_eq!(connections_text(Some(21), 21), "21 пир");
+        assert_eq!(connections_text(None, 4), "4", "a connection count is a number, not a phrase");
+        assert_eq!(pieces_text(3, 10), "3 из 10");
+        crate::i18n::apply("en");
+    }
+
+    /// The "Download file" window's size line is derived from the stored probe, so the same state
+    /// renders in either language without a window.
+    #[test]
+    fn stored_capture_state_renders_in_either_language() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("en");
+        let unknown = CaptureInfo {
+            size: None,
+            resumable: Some(false),
+            already: Some("a.zip".into()),
+            ..CaptureInfo::default()
+        };
+        assert_eq!(
+            capture_size_text(&unknown),
+            "Size unknown · can't be resumed · already in your list"
+        );
+        let sized = CaptureInfo { size: Some(1536), ..CaptureInfo::default() };
+        assert_eq!(capture_size_text(&sized), "1.5 KB");
+        crate::i18n::apply("ru");
+        assert_eq!(
+            capture_size_text(&unknown),
+            "Размер неизвестен · нельзя продолжить · уже в вашем списке"
+        );
+        assert_eq!(capture_size_text(&sized), "1.5 KB", "a byte count is never translated");
+        crate::i18n::apply("en");
+        assert_eq!(capture_size_text(&unknown), "Size unknown · can't be resumed · already in your list");
+    }
+
+    /// The "Download file" window's archive line is stored as state and rendered when it is
+    /// shown, so the same outcome says itself again in either language; a path and the core's own
+    /// wording stay as they are.
+    #[test]
+    fn stored_zip_line_renders_in_either_language() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("en");
+        assert_eq!(zip_info_text(&ZipInfo::None), "");
+        assert_eq!(zip_info_text(&ZipInfo::Loading), "Getting the file…");
+        assert_eq!(
+            zip_info_text(&ZipInfo::Saved(PathBuf::from("/tmp/a.zip"))),
+            "Saved /tmp/a.zip"
+        );
+        assert_eq!(
+            zip_info_text(&ZipInfo::Failed("no space".into())),
+            "Could not get the file: no space"
+        );
+        assert_eq!(zip_info_text(&ZipInfo::Raw("zip said no".into())), "zip said no");
+        assert_eq!(added_text(3), "Added 3 video download(s)");
+
+        crate::i18n::apply("ru");
+        assert_eq!(zip_info_text(&ZipInfo::None), "");
+        assert_eq!(zip_info_text(&ZipInfo::Loading), "Получение файла…");
+        assert_eq!(
+            zip_info_text(&ZipInfo::Saved(PathBuf::from("/tmp/a.zip"))),
+            "Сохранено: /tmp/a.zip",
+            "a path is never translated"
+        );
+        assert_eq!(
+            zip_info_text(&ZipInfo::Failed("no space".into())),
+            "Не удалось получить файл: no space",
+            "the core's wording is never translated"
+        );
+        assert_eq!(
+            zip_info_text(&ZipInfo::Raw("zip said no".into())),
+            "zip said no",
+            "the core's own listing error is never translated"
+        );
+        assert_eq!(added_text(3), "Добавлено видеозаписей: 3");
+
+        crate::i18n::apply("en");
+        assert_eq!(zip_info_text(&ZipInfo::Loading), "Getting the file…");
+        assert_eq!(
+            zip_info_text(&ZipInfo::Saved(PathBuf::from("/tmp/a.zip"))),
+            "Saved /tmp/a.zip"
+        );
+    }
+
+    /// A video window's texts and choices come from the state the probe left behind, so a stored
+    /// state renders in either language, and the chosen quality is found again by its id.
+    #[test]
+    fn stored_video_state_renders_in_either_language() {
+        let _guard = crate::i18n::test_lock();
+        let single = vec![
+            json!({"id": "v720", "label": "720p", "subLabel": "smaller files"}),
+            json!({"id": "v480", "label": "480p", "subLabel": "smaller files"}),
+        ];
+        crate::i18n::apply("en");
+        let view = video_view("Clip", None, None, &single, Some("v480"));
+        assert_eq!(view.title, "Clip");
+        assert_eq!(view.info, "");
+        assert_eq!(view.selected, 1, "the chosen quality stays chosen");
+        assert_eq!(view.choices[0]["label"], "720p", "a single video keeps the probe's own labels");
+        let playlist = video_view("Mix", Some(3), None, &[], None);
+        assert_eq!(playlist.title, "Mix (3 videos)");
+        assert_eq!(playlist.selected, 0, "without a pick the first choice is selected");
+        assert_eq!(playlist.choices.len(), 9);
+
+        crate::i18n::apply("ru");
+        let view = video_view("Mix", Some(3), None, &[], Some("v1080"));
+        assert_eq!(view.title, "Mix (3 видео)");
+        assert_eq!(view.choices[0]["label"], "Лучшее доступное");
+        assert_eq!(view.selected, 1, "the playlist's choices keep their order");
+        let failed = video_view("Clip", None, Some("yt-dlp said no"), &single, Some("v480"));
+        assert_eq!(failed.info, "Не удалось прочитать это видео: yt-dlp said no");
+        assert_eq!(failed.title, "Clip", "a failed probe leaves the page's title");
+        assert_eq!(failed.selected, -1);
+        assert!(failed.choices.is_empty());
+
+        crate::i18n::apply("en");
+        let failed = video_view("Clip", None, Some("yt-dlp said no"), &single, Some("v480"));
+        assert_eq!(failed.info, "Could not read this video: yt-dlp said no");
     }
 }

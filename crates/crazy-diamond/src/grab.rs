@@ -9,6 +9,7 @@ use prism_core::manager::StartMode;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::app::{app, pick_folder};
+use crate::i18n;
 use crate::rows::bytes;
 use crate::{MainWindow, PickRow};
 
@@ -19,6 +20,19 @@ struct State {
     files: Vec<FoundFile>,
     checked: Vec<bool>,
     project_ids: Vec<String>,
+    /// The line under the page's heading, kept as the facts it is built from.
+    notice: Option<Notice>,
+}
+
+/// The grabber page's status line, as the facts it is said from.
+#[derive(Clone)]
+enum Notice {
+    Starting,
+    Crawling { url: String, pages: u32, queued: u32 },
+    Opened { pages: u64, files: usize },
+    Finished { pages: usize, files: usize, cancelled: bool },
+    /// The core's own words, already rendered.
+    Failed(String),
 }
 
 thread_local! {
@@ -27,6 +41,45 @@ thread_local! {
 }
 
 const SCOPES: [Scope; 4] = [Scope::SameHost, Scope::SameDomain, Scope::SubPath, Scope::Any];
+
+/// "{pages} pages visited, {files} files found", in the user's language.
+fn visited_text(pages: u64, files: usize) -> String {
+    i18n::t_with(
+        "{pages} pages visited, {files} files found",
+        &[("pages", pages.to_string()), ("files", files.to_string())],
+    )
+}
+
+/// A crawl that ended: the word for how it ended and what it saw.
+pub fn finished_text(pages: usize, files: usize, cancelled: bool) -> String {
+    let word = if cancelled { i18n::t("Stopped.") } else { i18n::t("Done.") };
+    format!("{word} {}", visited_text(pages as u64, files))
+}
+
+fn notice_text(notice: &Notice) -> String {
+    match notice {
+        Notice::Starting => i18n::t("Starting…"),
+        Notice::Crawling { url, pages, queued } => i18n::t_with(
+            "{pages} pages visited, {queued} to go · {url}",
+            &[("pages", pages.to_string()), ("queued", queued.to_string()), ("url", url.clone())],
+        ),
+        Notice::Opened { pages, files } => visited_text(*pages, *files),
+        Notice::Finished { pages, files, cancelled } => finished_text(*pages, *files, *cancelled),
+        Notice::Failed(e) => i18n::t_with("Could not start: {e}", &[("e", e.clone())]),
+    }
+}
+
+/// Say the page's status line from a notice, and keep the notice so a language change can say it
+/// again.
+fn set_notice(m: &MainWindow, notice: Notice) {
+    m.set_g_status(notice_text(&notice).into());
+    STATE.with(|s| s.borrow_mut().notice = Some(notice));
+}
+
+fn clear_notice(m: &MainWindow) {
+    m.set_g_status("".into());
+    STATE.with(|s| s.borrow_mut().notice = None);
+}
 
 fn detail(f: &FoundFile) -> String {
     let host = crate::rows::host(&f.url);
@@ -44,18 +97,31 @@ fn summary() {
     STATE.with(|s| {
         let s = s.borrow();
         let n = s.checked.iter().filter(|c| **c).count();
-        app().main.set_g_summary(if s.files.is_empty() { String::new() } else { format!("{n} of {} selected", s.files.len()) }.into());
+        let text = if s.files.is_empty() {
+            String::new()
+        } else {
+            crate::lists::selected_text(n, s.files.len())
+        };
+        app().main.set_g_summary(text.into());
     });
 }
 
+/// Fill the found list from the state kept, with the ticks as they are.
+fn show_rows() {
+    let rows: Vec<PickRow> = STATE.with(|s| {
+        let s = s.borrow();
+        s.files.iter().zip(&s.checked).map(|(f, c)| row(f, *c)).collect()
+    });
+    MODEL.with(|m| m.set_vec(rows));
+}
+
 fn show_files(files: Vec<FoundFile>) {
-    let rows: Vec<PickRow> = files.iter().map(|f| row(f, true)).collect();
     STATE.with(|s| {
         let mut s = s.borrow_mut();
         s.checked = vec![true; files.len()];
         s.files = files;
     });
-    MODEL.with(|m| m.set_vec(rows));
+    show_rows();
     summary();
 }
 
@@ -96,12 +162,12 @@ pub fn wire(main: &MainWindow) {
                 STATE.with(|s| s.borrow_mut().project = Some(p.id.clone()));
                 show_files(Vec::new());
                 m.set_g_running(true);
-                m.set_g_status("Starting…".into());
+                set_notice(m, Notice::Starting);
                 load_projects();
                 let idx = STATE.with(|s| s.borrow().project_ids.iter().position(|i| *i == p.id));
                 m.set_g_project(idx.map(|i| i as i32).unwrap_or(-1));
             }
-            Err(e) => m.set_g_status(format!("Could not start: {e:#}").into()),
+            Err(e) => set_notice(m, Notice::Failed(format!("{e:#}"))),
         }
     });
     main.on_g_stop(|| {
@@ -123,7 +189,7 @@ pub fn wire(main: &MainWindow) {
             m.set_g_embedded(cfg.include_embedded);
         }
         let pages = p.results.get("pages").and_then(|v| v.as_u64()).unwrap_or(0);
-        a.main.set_g_status(format!("{pages} pages visited, {} files found", files.len()).into());
+        set_notice(&a.main, Notice::Opened { pages, files: files.len() });
         STATE.with(|s| s.borrow_mut().project = Some(id));
         show_files(files);
     });
@@ -131,10 +197,10 @@ pub fn wire(main: &MainWindow) {
         let a = app();
         let Some(id) = STATE.with(|s| s.borrow_mut().project.take()) else { return };
         if let Err(e) = a.core.delete_grabber_project(&id) {
-            a.main.set_message(format!("Could not delete: {e:#}").into());
+            a.main.set_message(i18n::t_with("Could not delete: {e}", &[("e", format!("{e:#}"))]).into());
         }
         show_files(Vec::new());
-        a.main.set_g_status("".into());
+        clear_notice(&a.main);
         a.main.set_g_project(-1);
         load_projects();
     });
@@ -187,8 +253,8 @@ pub fn wire(main: &MainWindow) {
         let dir = m.get_g_folder().trim().to_string();
         let mode = if now { StartMode::Now } else { StartMode::Later };
         match a.core.download_grabbed(&id, &urls, (!dir.is_empty()).then(|| PathBuf::from(dir)), m.get_g_keep(), mode) {
-            Ok(items) => m.set_message(format!("Added {} downloads", items.len()).into()),
-            Err(e) => m.set_message(format!("Could not add: {e:#}").into()),
+            Ok(items) => m.set_message(crate::lists::added_text(items.len()).into()),
+            Err(e) => m.set_message(i18n::t_with("Could not add: {e}", &[("e", format!("{e:#}"))]).into()),
         }
     });
 }
@@ -201,7 +267,7 @@ pub fn event(project_id: &str, event: GrabberEvent) {
     let m = &app().main;
     match event {
         GrabberEvent::PageVisited { url, pages, queued, .. } => {
-            m.set_g_status(format!("{pages} pages visited, {queued} to go · {url}").into());
+            set_notice(m, Notice::Crawling { url, pages, queued });
         }
         GrabberEvent::FileFound { file } => {
             let r = row(&file, true);
@@ -216,9 +282,8 @@ pub fn event(project_id: &str, event: GrabberEvent) {
         GrabberEvent::PageError { .. } => {}
         GrabberEvent::Finished { pages, files, cancelled } => {
             m.set_g_running(false);
-            m.set_g_status(
-                format!("{} {pages} pages visited, {files} files found", if cancelled { "Stopped." } else { "Done." }).into(),
-            );
+            let notice = Notice::Finished { pages: pages as usize, files: files as usize, cancelled };
+            set_notice(m, notice);
             // Sizes are filled in at the end: reload the stored results.
             let id = project_id.to_string();
             if let Some(p) = app().core.grabber_projects().into_iter().find(|p| p.id == id) {
@@ -228,5 +293,41 @@ pub fn event(project_id: &str, event: GrabberEvent) {
                 }
             }
         }
+    }
+}
+
+/// The language changed: the page's status line and the pick summary are said again from the state
+/// kept. The found rows (file names, hosts and sizes) and the project list (the core's own) do not
+/// follow the language, so neither is read again.
+pub fn retranslate() {
+    let notice = STATE.with(|s| s.borrow().notice.clone());
+    if let Some(notice) = notice {
+        app().main.set_g_status(notice_text(&notice).into());
+    }
+    summary();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The grabber's lines follow the language; the counts and the address stay as they are.
+    #[test]
+    fn grabber_lines_follow_language() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert_eq!(finished_text(2, 10, false), "Готово. Просмотрено страниц: 2, найдено файлов: 10");
+        assert_eq!(finished_text(2, 10, true), "Остановлено. Просмотрено страниц: 2, найдено файлов: 10");
+        assert_eq!(visited_text(7, 3), "Просмотрено страниц: 7, найдено файлов: 3");
+        assert_eq!(
+            notice_text(&Notice::Crawling { url: "https://x.test/".into(), pages: 4, queued: 9 }),
+            "Просмотрено страниц: 4, осталось: 9 · https://x.test/"
+        );
+        assert_eq!(notice_text(&Notice::Starting), "Запуск…");
+        assert_eq!(notice_text(&Notice::Failed("no such host".into())), "Не удалось начать: no such host");
+        crate::i18n::apply("en");
+        assert_eq!(finished_text(2, 10, false), "Done. 2 pages visited, 10 files found");
+        assert_eq!(finished_text(2, 10, true), "Stopped. 2 pages visited, 10 files found");
+        assert_eq!(notice_text(&Notice::Starting), "Starting…");
     }
 }

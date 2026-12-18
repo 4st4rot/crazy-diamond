@@ -2,9 +2,11 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
+use prism_core::events::CaptureInfo;
 use prism_core::manager::Core;
 use slint::{ComponentHandle, VecModel};
 
@@ -17,16 +19,40 @@ pub struct VideoState {
     pub page_url: String,
     /// The probe's JSON (`kind` video or playlist).
     pub probe: Option<serde_json::Value>,
-    /// The choices shown, in order.
+    /// The choices shown, in order: what a download picks from.
     pub choices: Vec<serde_json::Value>,
     pub preselected: Option<String>,
+    /// The title shown: the probe's, else the page's.
+    pub title: String,
+    /// A playlist probe's video count; `None` for a single video or a failed probe.
+    pub playlist_videos: Option<usize>,
+    /// Why the probe failed, as the core reported it.
+    pub error: Option<String>,
 }
 
-/// An open "Download file" window and the name it last filled in (kept if the user edited it).
+/// The last thing the "Download file" window said about extracting one file from the archive,
+/// kept so a language change can say it again without asking the core.
+pub enum ZipInfo {
+    /// Nothing has been asked of the archive.
+    None,
+    /// The extraction is under way.
+    Loading,
+    /// The file was written to this path.
+    Saved(PathBuf),
+    /// The extraction failed; the text is the core's own wording and is never translated.
+    Failed(String),
+    /// Listing the archive failed; likewise the core's own wording.
+    Raw(String),
+}
+
+/// An open "Download file" window, the name it last filled in (kept if the user edited it), and
+/// the last probe, whose texts the window shows.
 pub struct CaptureState {
     pub window: CaptureWindow,
     pub shown_name: String,
     pub shown_dir: String,
+    pub info: CaptureInfo,
+    pub zip_info: ZipInfo,
 }
 
 pub struct App {
@@ -118,4 +144,27 @@ pub fn show_main() {
     if let Err(e) = a.main.show() {
         tracing::warn!("show main window: {e}");
     }
+}
+
+/// The language changed: rebuild the strings the UI cannot refresh by copying values.
+/// Later modules add their own hooks here (list rows, status bar, …).
+pub fn retranslate() {
+    // A toast is a finished sentence in the old language; drop it first so a message a hook below
+    // sets in the new language survives.
+    app().main.set_message("".into());
+    crate::settings_page::relabel();
+    crate::pages::reload_queues();
+    crate::pages::retranslate();
+    app().list.relocalize();
+    crate::tray::reload();
+    crate::status_bar();
+    crate::actions::retranslate();
+    crate::windows::retranslate();
+    crate::lists::retranslate();
+    crate::models::retranslate();
+    crate::grab::retranslate();
+    crate::media_tools::retranslate();
+    crate::statistics::retranslate();
+    crate::mini::retranslate();
+    crate::browser::refresh_status();
 }

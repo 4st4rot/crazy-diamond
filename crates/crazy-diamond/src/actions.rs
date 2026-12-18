@@ -4,11 +4,13 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 
 use prism_core::manager::ItemPatch;
-use prism_core::model::{Category, DownloadItem, Status};
+use prism_core::model::{Category, DownloadItem, PostAction, Queue, Status};
 use slint::ComponentHandle;
 
 use crate::MainWindow;
 use crate::app::{app, open_folder, pick_folder};
+use crate::i18n;
+use crate::rows::{category_display_name, queue_display_name};
 
 /// What the open dialog acts on.
 #[derive(Default)]
@@ -22,6 +24,8 @@ enum Pending {
     SpeedLimit(Vec<String>),
     Category,
     Queue,
+    /// The "when the queue finishes" prompt: kept so its text can be rebuilt on a language change.
+    PostAction { action: PostAction, seconds: u32 },
 }
 
 thread_local! {
@@ -85,7 +89,7 @@ pub fn wire(main: &MainWindow) {
     });
     main.on_toggle_limiter(|| {
         if let Err(e) = app().core.toggle_speed_limiter() {
-            say(format!("Could not change the speed limiter: {e:#}"));
+            say(i18n::t_with("Could not change the speed limiter: {e}", &[("e", format!("{e:#}"))]));
         }
     });
     main.on_empty_trash(|| {
@@ -93,7 +97,7 @@ pub fn wire(main: &MainWindow) {
         let core = a.core.clone();
         a.rt.spawn(async move {
             if let Err(e) = core.empty_trash().await {
-                let msg = format!("Could not empty the trash: {e:#}");
+                let msg = i18n::t_with("Could not empty the trash: {e}", &[("e", format!("{e:#}"))]);
                 let _ = slint::invoke_from_event_loop(move || say(msg));
             }
         });
@@ -117,7 +121,7 @@ pub fn wire(main: &MainWindow) {
                 "stop-queue" => a.core.stop_queue(id),
                 "delete-queue" => {
                     if let Err(e) = a.core.delete_queue(id) {
-                        say(format!("Could not delete the queue: {e:#}"));
+                        say(i18n::t_with("Could not delete the queue: {e}", &[("e", format!("{e:#}"))]));
                     }
                 }
                 _ => {}
@@ -129,7 +133,8 @@ pub fn wire(main: &MainWindow) {
     main.on_batch_from_text(|t| crate::lists::batch_from_text(&t));
     main.on_cancel_post_action(|| {
         app().core.cancel_post_action();
-        say("Cancelled");
+        set_pending(Pending::None);
+        say(i18n::t("Cancelled"));
     });
     main.on_dialog_ok(dialog_ok);
     main.on_dialog_browse(|| {
@@ -149,6 +154,10 @@ pub fn wire(main: &MainWindow) {
         app().main.set_dialog("".into());
         delete_category(&id);
     });
+    // The title of the view the window opens on. `view-title` has an English default and no
+    // callback runs when the start view is the default one, so it is filled here, once the app
+    // (and its language) exists.
+    main.set_view_title(view_title(&main.get_view()).into());
 }
 
 /// After the list or selection changes: the toolbar's count.
@@ -159,16 +168,23 @@ pub fn refresh_selection() {
 
 fn view_title(key: &str) -> String {
     let a = app();
+    view_title_for(key, &a.list.categories(), &a.core.queues())
+}
+
+/// The title of a sidebar view. The built-in statuses are translated every time; a category or a
+/// queue is shown the way the sidebar shows it, so a built-in name translates only until it is
+/// renamed and a user's own name never does.
+fn view_title_for(key: &str, categories: &[Category], queues: &[Queue]) -> String {
     match key {
-        "all" => "All downloads".into(),
-        "unfinished" => "Unfinished".into(),
-        "finished" => "Finished".into(),
-        "trash" => "Trash".into(),
+        "all" => i18n::t("All downloads"),
+        "unfinished" => i18n::t("Unfinished"),
+        "finished" => i18n::t("Finished"),
+        "trash" => i18n::t("Trash"),
         k => {
             if let Some(id) = k.strip_prefix("cat:") {
-                a.list.categories().into_iter().find(|c| c.id == id).map(|c| c.name).unwrap_or_default()
+                categories.iter().find(|c| c.id == id).map(category_display_name).unwrap_or_default()
             } else if let Some(id) = k.strip_prefix("queue:") {
-                a.core.queues().into_iter().find(|q| q.id == id).map(|q| q.name).unwrap_or_default()
+                queues.iter().find(|q| q.id == id).map(queue_display_name).unwrap_or_default()
             } else {
                 String::new()
             }
@@ -179,6 +195,42 @@ fn view_title(key: &str) -> String {
 fn items(ids: &[String]) -> Vec<DownloadItem> {
     let a = app();
     ids.iter().filter_map(|i| a.list.item(i)).collect()
+}
+
+/// The object of the delete prompt: one quoted file name, or a counted "3 downloads".
+fn delete_what(list: &[DownloadItem]) -> String {
+    match list {
+        [one] => format!("“{}”", one.file_name),
+        many => i18n::tn("{count} downloads", many.len() as i64, &[]),
+    }
+}
+
+/// The delete prompt itself. `what` is already a finished phrase (a quoted name or a counted one),
+/// so the translation leaves it as it is.
+fn delete_text(what: &str, permanent: bool, use_trash: bool) -> String {
+    if permanent {
+        i18n::t_with("Remove {what} from the list for good.", &[("what", what.to_string())])
+    } else if use_trash {
+        i18n::t_with(
+            "Move {what} to the trash. You can restore them from there.",
+            &[("what", what.to_string())],
+        )
+    } else {
+        i18n::t_with("Remove {what} from the list.", &[("what", what.to_string())])
+    }
+}
+
+/// The speed-limit prompt: the one file's name, or how many downloads the limit applies to.
+fn speed_limit_text(list: &[DownloadItem]) -> String {
+    match list {
+        [one] => i18n::t_with("Limit the speed of {name}.", &[("name", one.file_name.clone())]),
+        many => i18n::tn("Limit the speed of each of these {count} downloads.", many.len() as i64, &[]),
+    }
+}
+
+/// The "download again" warning: one finished file, or several.
+fn redownload_text(count: usize) -> String {
+    i18n::tn("Starting over replaces the finished file on disk.", count as i64, &[])
 }
 
 fn act(action: &str, ids: Vec<String>, arg: &str) {
@@ -207,16 +259,11 @@ fn act(action: &str, ids: Vec<String>, arg: &str) {
             }
         }
         "redownload" => {
-            let on_disk = items(&ids).iter().any(|i| i.status == Status::Completed && i.path().exists());
+            let list = items(&ids);
+            let on_disk = list.iter().any(|i| i.status == Status::Completed && i.path().exists());
             if on_disk {
                 let m = &a.main;
-                m.set_d_text(
-                    format!(
-                        "Starting over replaces the finished file{} on disk.",
-                        if ids.len() > 1 { "s" } else { "" }
-                    )
-                    .into(),
-                );
+                m.set_d_text(redownload_text(ids.len()).into());
                 set_pending(Pending::Redownload(ids));
                 m.set_dialog("redownload".into());
             } else {
@@ -234,14 +281,7 @@ fn act(action: &str, ids: Vec<String>, arg: &str) {
             let list = items(&ids);
             let current = list.first().map(|i| i.speed_limit).unwrap_or(0);
             a.main.set_p_limit_kb((current / 1024) as i32);
-            a.main.set_d_text(
-                if list.len() == 1 {
-                    format!("Limit the speed of {}.", list[0].file_name)
-                } else {
-                    format!("Limit the speed of each of these {} downloads.", list.len())
-                }
-                .into(),
-            );
+            a.main.set_d_text(speed_limit_text(&list).into());
             set_pending(Pending::SpeedLimit(ids));
             a.main.set_dialog("speed-limit".into());
         }
@@ -250,9 +290,12 @@ fn act(action: &str, ids: Vec<String>, arg: &str) {
             pick_folder(start, move |dir| {
                 let (moved, failed) = app().core.move_to_folder(&ids, &PathBuf::from(&dir));
                 say(if failed > 0 {
-                    format!("Moved {moved}, {failed} could not be moved (pause running downloads first)")
+                    i18n::t_with(
+                        "Moved {moved}, {failed} could not be moved (pause running downloads first)",
+                        &[("moved", moved.to_string()), ("failed", failed.to_string())],
+                    )
                 } else {
-                    format!("Moved {moved} to {dir}")
+                    i18n::t_with("Moved {moved} to {dir}", &[("moved", moved.to_string()), ("dir", dir)])
                 });
             });
         }
@@ -261,7 +304,7 @@ fn act(action: &str, ids: Vec<String>, arg: &str) {
             for id in &ids {
                 let patch = ItemPatch { category: Some(cat.clone()), ..ItemPatch::default() };
                 if let Err(e) = core.update_item(id, patch) {
-                    say(format!("Could not change the category: {e:#}"));
+                    say(i18n::t_with("Could not change the category: {e}", &[("e", format!("{e:#}"))]));
                 }
             }
         }
@@ -273,7 +316,8 @@ fn act(action: &str, ids: Vec<String>, arg: &str) {
         "queue-down" => core.move_in_queue(&ids, 1),
         "copy" => {
             let text = items(&ids).iter().map(|i| i.url.clone()).collect::<Vec<_>>().join("\n");
-            copy_text(text, if ids.len() > 1 { "Links copied" } else { "Link copied" });
+            let done = i18n::t(if ids.len() > 1 { "Links copied" } else { "Link copied" });
+            copy_text(text, done);
         }
         "details" => {
             if let Some(i) = one {
@@ -300,21 +344,13 @@ fn act(action: &str, ids: Vec<String>, arg: &str) {
         }
         "delete" | "delete-files" | "delete-permanent" => {
             let permanent = action == "delete-permanent";
-            let list = items(&ids);
-            let what = if list.len() == 1 { format!("“{}”", list[0].file_name) } else { format!("{} downloads", list.len()) };
-            let text = if permanent {
-                format!("Remove {what} from the list for good.")
-            } else if core.settings().general.use_trash {
-                format!("Move {what} to the trash. You can restore them from there.")
-            } else {
-                format!("Remove {what} from the list.")
-            };
-            let m = &a.main;
             // A plain Delete with confirmation turned off skips the dialog.
             if action == "delete" && !core.settings().general.confirm_delete {
                 return delete(ids, false, false);
             }
-            m.set_d_text(text.into());
+            let what = delete_what(&items(&ids));
+            let m = &a.main;
+            m.set_d_text(delete_text(&what, permanent, core.settings().general.use_trash).into());
             m.set_d_with_files(action == "delete-files");
             m.set_d_permanent(permanent);
             set_pending(Pending::Delete { ids, permanent });
@@ -363,15 +399,15 @@ fn dialog_ok() {
                 ..ItemPatch::default()
             };
             match core.update_item(&id, patch) {
-                Ok(_) => say("Saved"),
-                Err(e) => say(format!("Could not save: {e:#}")),
+                Ok(_) => say(i18n::t("Saved")),
+                Err(e) => say(i18n::t_with("Could not save: {e}", &[("e", format!("{e:#}"))])),
             }
         }
         Pending::RefreshUrl(id) => {
             let patch = ItemPatch { url: Some(m.get_p_url().trim().to_string()), ..ItemPatch::default() };
             match core.update_item(&id, patch) {
-                Ok(_) => say("Address updated"),
-                Err(e) => say(format!("Could not change the address: {e:#}")),
+                Ok(_) => say(i18n::t("Address updated")),
+                Err(e) => say(i18n::t_with("Could not change the address: {e}", &[("e", format!("{e:#}"))])),
             }
         }
         Pending::SpeedLimit(ids) => {
@@ -379,7 +415,7 @@ fn dialog_ok() {
             for id in ids {
                 let patch = ItemPatch { speed_limit: Some(limit), ..ItemPatch::default() };
                 if let Err(e) = core.update_item(&id, patch) {
-                    say(format!("Could not set the limit: {e:#}"));
+                    say(i18n::t_with("Could not set the limit: {e}", &[("e", format!("{e:#}"))]));
                 }
             }
         }
@@ -398,9 +434,10 @@ fn dialog_ok() {
             cat.save_dir = (!dir.is_empty()).then(|| PathBuf::from(dir));
             match core.upsert_category(cat) {
                 Ok(cats) => app().list.set_categories(&cats),
-                Err(e) => say(format!("Could not save the category: {e:#}")),
+                Err(e) => say(i18n::t_with("Could not save the category: {e}", &[("e", format!("{e:#}"))])),
             }
         }
+        Pending::PostAction { .. } => {}
     }
 }
 
@@ -430,7 +467,7 @@ fn delete_category(id: &str) {
                 a.main.invoke_set_view("all".into());
             }
         }
-        Err(e) => say(format!("Could not delete the category: {e:#}")),
+        Err(e) => say(i18n::t_with("Could not delete the category: {e}", &[("e", format!("{e:#}"))])),
     }
 }
 
@@ -439,7 +476,7 @@ fn delete(ids: Vec<String>, with_files: bool, permanent: bool) {
     let core = a.core.clone();
     a.rt.spawn(async move {
         if let Err(e) = core.delete_items(&ids, with_files, permanent).await {
-            let msg = format!("Could not delete: {e:#}");
+            let msg = i18n::t_with("Could not delete: {e}", &[("e", format!("{e:#}"))]);
             let _ = slint::invoke_from_event_loop(move || say(msg));
         }
     });
@@ -449,18 +486,20 @@ fn redownload(ids: &[String]) {
     let core = app().core.clone();
     for id in ids {
         if let Err(e) = core.redownload(id) {
-            say(format!("Could not download again: {e:#}"));
+            say(i18n::t_with("Could not download again: {e}", &[("e", format!("{e:#}"))]));
         }
     }
 }
 
-pub fn copy_text(text: String, done: &'static str) {
+/// Copy `text` to the clipboard, then report `done` (already translated) or the failure.
+pub fn copy_text(text: String, done: impl Into<String>) {
+    let done = done.into();
     // arboard talks to the display server; keep it off the UI thread.
     std::thread::spawn(move || {
         let result = arboard::Clipboard::new().and_then(|mut c| c.set_text(text));
         let msg = match result {
-            Ok(()) => done.to_string(),
-            Err(e) => format!("Could not copy: {e}"),
+            Ok(()) => done,
+            Err(e) => i18n::t_with("Could not copy: {e}", &[("e", e.to_string())]),
         };
         let _ = slint::invoke_from_event_loop(move || say(msg));
     });
@@ -470,7 +509,7 @@ pub fn copy_text(text: String, done: &'static str) {
 pub fn open_file(item: &DownloadItem) {
     let path = item.path();
     if !path.exists() {
-        return say(format!("{} is no longer on disk", item.file_name));
+        return say(i18n::t_with("{name} is no longer on disk", &[("name", item.file_name.clone())]));
     }
     let result = if cfg!(windows) {
         std::process::Command::new("cmd").args(["/C", "start", ""]).arg(&path).spawn()
@@ -478,7 +517,7 @@ pub fn open_file(item: &DownloadItem) {
         std::process::Command::new("xdg-open").arg(&path).spawn()
     };
     if let Err(e) = result {
-        say(format!("Could not open the file: {e}"));
+        say(i18n::t_with("Could not open the file: {e}", &[("e", e.to_string())]));
     }
 }
 
@@ -512,22 +551,303 @@ pub fn reveal(item: &DownloadItem) {
     open_folder(&item.save_dir);
 }
 
+/// What the queue's "when finished" action does, in words. Empty for the actions that never prompt.
+fn post_action_what(action: &PostAction) -> String {
+    match action {
+        PostAction::Exit => i18n::t("Crazy Diamond quits"),
+        PostAction::Sleep => i18n::t("The computer goes to sleep"),
+        PostAction::Hibernate => i18n::t("The computer hibernates"),
+        PostAction::Shutdown => i18n::t("The computer shuts down"),
+        PostAction::Lock => i18n::t("The screen locks"),
+        PostAction::Command(_) => i18n::t("The command runs"),
+        PostAction::Sound | PostAction::None => String::new(),
+    }
+}
+
+/// The prompt's sentence, with the seconds counted in the user's language.
+fn post_action_text(action: &PostAction, seconds: u32) -> String {
+    i18n::tn(
+        "{what} in {count} seconds, because the queue finished.",
+        seconds as i64,
+        &[("what", post_action_what(action))],
+    )
+}
+
+/// The same, for the desktop notification.
+fn post_action_notice(action: &PostAction, seconds: u32) -> String {
+    i18n::tn("{what} in {count} seconds", seconds as i64, &[("what", post_action_what(action))])
+}
+
 /// A queue's "when finished" action is about to run: say so, with a way to stop it.
-pub fn post_action_pending(action: &prism_core::model::PostAction, seconds: u32) {
-    use prism_core::model::PostAction;
-    let what = match action {
-        PostAction::Exit => "Crazy Diamond quits",
-        PostAction::Sleep => "The computer goes to sleep",
-        PostAction::Hibernate => "The computer hibernates",
-        PostAction::Shutdown => "The computer shuts down",
-        PostAction::Lock => "The screen locks",
-        PostAction::Command(_) => "The command runs",
-        PostAction::Sound | PostAction::None => return,
-    };
+pub fn post_action_pending(action: &PostAction, seconds: u32) {
+    if matches!(action, PostAction::Sound | PostAction::None) {
+        return;
+    }
     let m = &app().main;
-    m.set_d_text(format!("{what} in {seconds} seconds, because the queue finished.").into());
-    crate::app::notify("Queue finished", &format!("{what} in {seconds} seconds"));
-    set_pending(Pending::None);
+    m.set_d_text(post_action_text(action, seconds).into());
+    crate::app::notify(&i18n::t("Queue finished"), &post_action_notice(action, seconds));
+    set_pending(Pending::PostAction { action: action.clone(), seconds });
     m.set_dialog("post-action".into());
     crate::app::show_main();
+}
+
+/// The sentence of an open dialog, rebuilt from what it acts on. `None` for the dialogs whose text is
+/// not a plain sentence (properties, the queue and category editors) and for nothing pending.
+fn dialog_text(pending: &Pending, list: &[DownloadItem], use_trash: bool) -> Option<String> {
+    match pending {
+        Pending::Delete { permanent, .. } => Some(delete_text(&delete_what(list), *permanent, use_trash)),
+        Pending::Redownload(ids) => Some(redownload_text(ids.len())),
+        Pending::SpeedLimit(_) => Some(speed_limit_text(list)),
+        Pending::PostAction { action, seconds } => Some(post_action_text(action, *seconds)),
+        _ => None,
+    }
+}
+
+/// The language changed: the window title and the text of a dialog that is still open are plain
+/// strings handed to the UI, so re-derive them. A dialog that is not open is left alone.
+pub fn retranslate() {
+    let a = app();
+    let m = &a.main;
+    m.set_view_title(view_title(&m.get_view()).into());
+    if m.get_dialog().is_empty() {
+        return;
+    }
+    let use_trash = a.core.settings().general.use_trash;
+    // Build the text inside the borrow and write the property after it ends: a callback that
+    // re-entered `set_pending` would otherwise hit a double borrow of `PENDING`.
+    let text = PENDING.with(|slot| {
+        let pending = slot.borrow();
+        let list = match &*pending {
+            Pending::Delete { ids, .. } | Pending::Redownload(ids) | Pending::SpeedLimit(ids) => items(ids),
+            _ => Vec::new(),
+        };
+        dialog_text(&pending, &list, use_trash)
+    });
+    if let Some(text) = text {
+        m.set_d_text(text.into());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(id: &str, name: &str) -> DownloadItem {
+        DownloadItem { id: id.into(), file_name: name.into(), ..DownloadItem::default() }
+    }
+
+    fn category(name: &str) -> Category {
+        Category { id: "video".into(), name: name.into(), builtin: true, ..Category::default() }
+    }
+
+    fn queue(name: &str) -> Queue {
+        Queue { id: "main".into(), name: name.into(), builtin: true, ..Queue::default() }
+    }
+
+    /// The four sidebar statuses are words of the current language.
+    #[test]
+    fn view_titles_follow_the_language() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert_eq!(view_title_for("all", &[], &[]), "Все скачивания");
+        assert_eq!(view_title_for("unfinished", &[], &[]), "Незавершённые");
+        assert_eq!(view_title_for("finished", &[], &[]), "Завершено");
+        assert_eq!(view_title_for("trash", &[], &[]), "Корзина");
+        assert_eq!(view_title_for("elsewhere", &[], &[]), "");
+        crate::i18n::apply("en");
+        assert_eq!(view_title_for("all", &[], &[]), "All downloads");
+        assert_eq!(view_title_for("unfinished", &[], &[]), "Unfinished");
+        assert_eq!(view_title_for("finished", &[], &[]), "Finished");
+        assert_eq!(view_title_for("trash", &[], &[]), "Trash");
+        assert_eq!(view_title_for("elsewhere", &[], &[]), "");
+    }
+
+    /// The window opens on the default view ("all"), and `actions::wire` fills its title from
+    /// `view_title_for`. Slint's own default is the English "All downloads", so a Russian start
+    /// must not rely on a callback that only fires for non-default views.
+    #[test]
+    fn startup_view_title_follows_the_language() {
+        let _guard = crate::i18n::test_lock();
+        let list = crate::rows::List::new();
+        assert_eq!(list.view(), "all", "the default start view");
+        crate::i18n::apply("ru");
+        assert_eq!(view_title_for(&list.view(), &[], &[]), "Все скачивания");
+        crate::i18n::apply("en");
+        assert_eq!(view_title_for(&list.view(), &[], &[]), "All downloads");
+    }
+
+    /// A category or queue view shows the name the sidebar shows: the built-in name is translated
+    /// only while it is untouched, a renamed one and a user's own are not.
+    #[test]
+    fn category_and_queue_titles_translate_only_until_renamed() {
+        let _guard = crate::i18n::test_lock();
+        let video = category("Video");
+        let renamed = category("Movies");
+        let main = queue("Main queue");
+        let night = queue("Night");
+        crate::i18n::apply("ru");
+        assert_eq!(view_title_for("cat:video", &[video.clone()], &[]), "Видео");
+        assert_eq!(view_title_for("cat:video", &[renamed.clone()], &[]), "Movies");
+        assert_eq!(view_title_for("queue:main", &[], &[main.clone()]), "Основная очередь");
+        assert_eq!(view_title_for("queue:main", &[], &[night.clone()]), "Night");
+        assert_eq!(view_title_for("cat:gone", &[video.clone()], &[]), "");
+        crate::i18n::apply("en");
+        assert_eq!(view_title_for("cat:video", &[video, renamed], &[]), "Video");
+        assert_eq!(view_title_for("queue:main", &[], &[main, night]), "Main queue");
+        assert_eq!(view_title_for("queue:gone", &[], &[]), "");
+    }
+
+    /// The delete prompt: a quoted file name or a counted phrase, and the wording that matches the
+    /// permanent flag and the live "move to the trash" setting.
+    #[test]
+    fn delete_prompt_follows_the_language_and_the_trash_setting() {
+        let _guard = crate::i18n::test_lock();
+        let one = vec![item("a", "a.txt")];
+        let three = vec![item("a", "a.txt"), item("b", "b.txt"), item("c", "c.txt")];
+        let five = vec![
+            item("a", "a.txt"),
+            item("b", "b.txt"),
+            item("c", "c.txt"),
+            item("d", "d.txt"),
+            item("e", "e.txt"),
+        ];
+
+        crate::i18n::apply("ru");
+        let what = delete_what(&one);
+        assert_eq!(what, "“a.txt”");
+        assert_eq!(delete_text(&what, true, false), "Удалить “a.txt” из списка навсегда.");
+        assert_eq!(
+            delete_text(&what, false, true),
+            "Переместить “a.txt” в корзину. Оттуда это можно восстановить."
+        );
+        assert_eq!(delete_text(&what, false, false), "Удалить “a.txt” из списка.");
+        assert_eq!(delete_what(&three), "3 скачивания");
+        assert_eq!(delete_what(&five), "5 скачиваний");
+        assert_eq!(delete_text("2 скачивания", true, false), "Удалить 2 скачивания из списка навсегда.");
+
+        crate::i18n::apply("en");
+        assert_eq!(delete_text(&what, true, false), "Remove “a.txt” from the list for good.");
+        assert_eq!(
+            delete_text(&what, false, true),
+            "Move “a.txt” to the trash. You can restore them from there."
+        );
+        assert_eq!(delete_text(&what, false, false), "Remove “a.txt” from the list.");
+        assert_eq!(delete_what(&three), "3 downloads");
+        assert_eq!(delete_what(&five), "5 downloads");
+        assert_eq!(delete_text("2 downloads", true, false), "Remove 2 downloads from the list for good.");
+    }
+
+    /// The speed-limit prompt names the one file, or says how many downloads the limit covers.
+    #[test]
+    fn speed_limit_prompt_names_the_file_or_counts_the_selection() {
+        let _guard = crate::i18n::test_lock();
+        let one = vec![item("a", "a.txt")];
+        let two = vec![item("a", "a.txt"), item("b", "b.txt")];
+        crate::i18n::apply("ru");
+        assert_eq!(speed_limit_text(&one), "Ограничить скорость для a.txt.");
+        assert_eq!(speed_limit_text(&two), "Ограничить скорость каждого из выбранных скачиваний (2).");
+        crate::i18n::apply("en");
+        assert_eq!(speed_limit_text(&one), "Limit the speed of a.txt.");
+        assert_eq!(speed_limit_text(&two), "Limit the speed of each of these 2 downloads.");
+    }
+
+    /// The post-action prompt and its notification: what happens, and the seconds counted in the
+    /// user's language.
+    #[test]
+    fn post_action_prompt_and_notice_count_the_seconds() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert_eq!(post_action_what(&PostAction::Exit), "Crazy Diamond завершает работу");
+        assert_eq!(
+            post_action_text(&PostAction::Shutdown, 1),
+            "Компьютер выключается через 1 секунду, потому что очередь завершена."
+        );
+        assert_eq!(
+            post_action_text(&PostAction::Shutdown, 2),
+            "Компьютер выключается через 2 секунды, потому что очередь завершена."
+        );
+        assert_eq!(
+            post_action_text(&PostAction::Shutdown, 5),
+            "Компьютер выключается через 5 секунд, потому что очередь завершена."
+        );
+        assert_eq!(
+            post_action_notice(&PostAction::Sleep, 5),
+            "Компьютер уходит в спящий режим через 5 секунд"
+        );
+        assert!(post_action_what(&PostAction::None).is_empty());
+        assert!(post_action_what(&PostAction::Sound).is_empty());
+
+        crate::i18n::apply("en");
+        assert_eq!(
+            post_action_text(&PostAction::Lock, 1),
+            "The screen locks in 1 seconds, because the queue finished."
+        );
+        assert_eq!(
+            post_action_text(&PostAction::Command("rm -rf /tmp/x".into()), 30),
+            "The command runs in 30 seconds, because the queue finished."
+        );
+        assert_eq!(post_action_notice(&PostAction::Hibernate, 5), "The computer hibernates in 5 seconds");
+        // English keeps the plural for one second, as the source did; Russian still says «секунду».
+        assert_eq!(post_action_notice(&PostAction::Shutdown, 1), "The computer shuts down in 1 seconds");
+    }
+
+    /// A language change rebuilds the sentence of a dialog that is still open from the state it was
+    /// opened with, and leaves every other dialog alone.
+    ///
+    /// `retranslate()` itself only reads the window (`get_dialog`/`get_view`) and writes `d-text`
+    /// back, which needs a live Slint window; this drives the pure helper it calls, with the same
+    /// stored `Pending` values. Manual check: open a delete/speed-limit/post-action dialog, switch
+    /// Settings → General → Language, and the dialog's text changes language in place.
+    #[test]
+    fn language_switch_rebuilds_an_open_dialog() {
+        let _guard = crate::i18n::test_lock();
+        let one = vec![item("a", "a.txt")];
+        let two = vec![item("a", "a.txt"), item("b", "b.txt")];
+        let delete = Pending::Delete { ids: vec!["a".into()], permanent: false };
+        let limit = Pending::SpeedLimit(vec!["a".into(), "b".into()]);
+        let again = Pending::Redownload(vec!["a".into()]);
+        let after = Pending::PostAction { action: PostAction::Shutdown, seconds: 5 };
+
+        crate::i18n::apply("ru");
+        assert_eq!(
+            dialog_text(&delete, &one, true).as_deref(),
+            Some("Переместить “a.txt” в корзину. Оттуда это можно восстановить.")
+        );
+        // The live setting is read again, so it changes the wording on a language change too.
+        assert_eq!(dialog_text(&delete, &one, false).as_deref(), Some("Удалить “a.txt” из списка."));
+        assert_eq!(
+            dialog_text(&limit, &two, false).as_deref(),
+            Some("Ограничить скорость каждого из выбранных скачиваний (2).")
+        );
+        assert_eq!(
+            dialog_text(&again, &one, false).as_deref(),
+            Some("Новый запуск заменит готовый файл на диске.")
+        );
+        assert_eq!(
+            dialog_text(&after, &[], false).as_deref(),
+            Some("Компьютер выключается через 5 секунд, потому что очередь завершена.")
+        );
+
+        crate::i18n::apply("en");
+        assert_eq!(
+            dialog_text(&delete, &one, true).as_deref(),
+            Some("Move “a.txt” to the trash. You can restore them from there.")
+        );
+        assert_eq!(dialog_text(&delete, &one, false).as_deref(), Some("Remove “a.txt” from the list."));
+        assert_eq!(
+            dialog_text(&limit, &two, false).as_deref(),
+            Some("Limit the speed of each of these 2 downloads.")
+        );
+        assert_eq!(
+            dialog_text(&again, &one, false).as_deref(),
+            Some("Starting over replaces the finished file on disk.")
+        );
+        assert_eq!(
+            dialog_text(&after, &[], false).as_deref(),
+            Some("The computer shuts down in 5 seconds, because the queue finished.")
+        );
+        // A dialog whose text is not a sentence, and nothing pending, are left untouched.
+        assert!(dialog_text(&Pending::Properties("a".into()), &one, false).is_none());
+        assert!(dialog_text(&Pending::None, &one, false).is_none());
+    }
 }

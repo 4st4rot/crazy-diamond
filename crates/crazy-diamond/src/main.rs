@@ -15,6 +15,8 @@ mod settings_page;
 mod sound;
 mod lists;
 mod grab;
+mod i18n;
+mod languages;
 mod media_tools;
 mod models;
 mod mini;
@@ -57,6 +59,9 @@ fn main() -> Result<()> {
     let boot = core.bootstrap();
 
     let main = MainWindow::new()?;
+    // The stored language, before any UI property is filled, so the first paint is already
+    // in the user's language.
+    i18n::apply(&boot.settings.general.language);
     main.set_version(SharedString::from(boot.version.as_str()));
     let state = App::install(core.clone(), rt.handle().clone(), main);
     state.list.set_categories(&boot.categories);
@@ -79,7 +84,8 @@ fn main() -> Result<()> {
     media_tools::wire(&state.main);
     state.main.on_open_models(|| models::open(""));
     state.main.on_toggle_mini(mini::toggle);
-    // Open on the list the user picked.
+    // Open on the list the user picked. `actions::wire` has already put the default view's title
+    // up, so a start view of "all" needs no callback; "unfinished" rebuilds the list and the title.
     if boot.settings.appearance.start_view == "unfinished" {
         state.main.invoke_set_view("unfinished".into());
     }
@@ -122,23 +128,28 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn status_bar() {
+/// The status bar, once a second: running downloads, total speed, free space.
+pub(crate) fn status_bar() {
     let a = app();
     let total = a.list.total_speed();
-    let text = if total > 0 { format!("↓ {}/s", rows::bytes(total)) } else { String::new() };
+    let text = if total > 0 {
+        // A technical unit: the same "/s" the rows show, not a catalog key.
+        format!("↓ {}/s", rows::bytes(total))
+    } else {
+        String::new()
+    };
     a.main.set_total_speed(text.clone().into());
     let active = a.list.active_count();
     a.main.set_status_text(
         match active {
-            0 => "Nothing downloading".to_string(),
-            1 => "1 downloading".to_string(),
-            n => format!("{n} downloading"),
+            0 => i18n::t("Nothing downloading"),
+            n => i18n::tn("{count} downloading", n as i64, &[]),
         }
         .into(),
     );
     let dir = a.core.settings().downloads.default_dir.clone();
     let free = prism_core::platform::available_space(&dir)
-        .map(|b| format!("{} free", rows::bytes(b)))
+        .map(|b| i18n::t_with("{size} free", &[("size", rows::bytes(b))]))
         .unwrap_or_default();
     a.main.set_free_space(free.into());
     mini::update(&text, active);
@@ -169,25 +180,42 @@ fn apply_inner(event: CoreEvent) {
         CoreEvent::ItemsRemoved(ids) => ids.iter().for_each(|id| a.list.remove(id)),
         CoreEvent::Progress(batch) => batch.iter().for_each(|p| a.list.progress(p)),
         CoreEvent::QueuesChanged(qs) => pages::load_queues(&qs),
-        CoreEvent::SettingsChanged(s) => pages::load_settings(&s),
+        CoreEvent::SettingsChanged(s) => {
+            // The single switch point for the language: the setting callbacks only save.
+            let before = i18n::current();
+            i18n::apply(&s.general.language);
+            if i18n::current() != before {
+                app::retranslate();
+            }
+            pages::load_settings(&s);
+        }
         CoreEvent::CaptureRequested(c) => windows::open_capture(c),
         CoreEvent::CaptureUpdated(c) => windows::update_capture(c),
         CoreEvent::VideoRequested(v) => windows::open_video(v),
         CoreEvent::Completed(item) => {
             a.list.upsert(&item);
-            a.main.set_message(format!("Finished {}", item.file_name).into());
-            app::notify("Download finished", &item.file_name);
+            a.main.set_message(
+                i18n::t_with("Finished {name}", &[("name", item.file_name.clone())]).into(),
+            );
+            app::notify(&i18n::t("Download finished"), &item.file_name);
             lists::completed(&item);
             extract::on_completed(&item);
         }
         CoreEvent::Failed(item) => {
+            // The core stores the rendered error chain, so there is no `{e:#}` left to expand.
             let why = item.error.clone().unwrap_or_default();
             a.list.upsert(&item);
-            a.main.set_message(format!("Failed {}: {why}", item.file_name).into());
-            app::notify("Download failed", &format!("{}\n{why}", item.file_name));
+            a.main.set_message(
+                i18n::t_with(
+                    "Failed {name}: {what}",
+                    &[("name", item.file_name.clone()), ("what", why.clone())],
+                )
+                .into(),
+            );
+            app::notify(&i18n::t("Download failed"), &format!("{}\n{why}", item.file_name));
         }
         CoreEvent::QueueFinished { name, .. } => {
-            a.main.set_message(format!("Queue {name} finished").into());
+            a.main.set_message(i18n::t_with("Queue {name} finished", &[("name", name)]).into());
         }
         CoreEvent::BatchRequested(info) => lists::open_batch(info),
         CoreEvent::Grabber { project_id, event } => grab::event(&project_id, event),
@@ -203,7 +231,13 @@ fn apply_inner(event: CoreEvent) {
         }
         CoreEvent::Notify { title, body } => app::notify(&title, &body),
         CoreEvent::LeftToBrowser { host } => {
-            a.main.set_message(format!("{host} only lets the browser download this file; it carries on there").into());
+            a.main.set_message(
+                i18n::t_with(
+                    "{host} only lets the browser download this file; it carries on there",
+                    &[("host", host)],
+                )
+                .into(),
+            );
         }
         CoreEvent::ClipboardUrls(urls) => clipboard_urls(urls),
         CoreEvent::PostActionPending { action, seconds } => actions::post_action_pending(&action, seconds),
@@ -230,7 +264,7 @@ fn clipboard_urls(urls: Vec<String>) {
                 if items.len() > 3 {
                     names.push("…");
                 }
-                app::notify("Added to the list", &names.join("\n"));
+                app::notify(&i18n::t("Added to the list"), &names.join("\n"));
             }
             Ok(_) => {}
             Err(e) => tracing::error!("could not add the copied links: {e:#}"),
@@ -248,3 +282,7 @@ fn clipboard_urls(urls: Vec<String>) {
         a.core.open_batch("Links from clipboard".into(), None, entries);
     }
 }
+
+#[cfg(test)]
+#[path = "../build_utils/po.rs"]
+mod po;

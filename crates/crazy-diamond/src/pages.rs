@@ -7,6 +7,8 @@ use slint::{Model, ModelRc, VecModel};
 use prism_core::settings::Settings;
 
 use crate::app::app;
+use crate::i18n;
+use crate::rows::queue_display_name;
 use crate::{MainWindow, QueueRow};
 
 pub fn wire(main: &MainWindow) {
@@ -24,7 +26,8 @@ pub fn wire(main: &MainWindow) {
     main.on_stop_queue(|id| app().core.stop_queue(id.as_str()));
     main.on_delete_queue(|id| {
         if let Err(e) = app().core.delete_queue(id.as_str()) {
-            app().main.set_message(format!("Could not delete the queue: {e:#}").into());
+            let msg = i18n::t_with("Could not delete the queue: {e}", &[("e", format!("{e:#}"))]);
+            app().main.set_message(msg.into());
         }
     });
     main.on_set_queue_max(|id, n| {
@@ -33,7 +36,8 @@ pub fn wire(main: &MainWindow) {
         let Some(mut q) = core.queues().into_iter().find(|q| q.id == id.as_str()) else { return };
         q.max_concurrent = n.clamp(1, 32) as u32;
         if let Err(e) = core.upsert_queue(q) {
-            app().main.set_message(format!("Could not change the queue: {e:#}").into());
+            let msg = i18n::t_with("Could not change the queue: {e}", &[("e", format!("{e:#}"))]);
+            app().main.set_message(msg.into());
         }
     });
 }
@@ -74,8 +78,13 @@ pub fn open_queue(id: &str) {
     m.set_q_after(after);
     m.set_q_command(command.into());
     let next = a.core.next_schedule_runs().into_iter().find(|(qid, _)| *qid == q.id).and_then(|(_, t)| t);
-    m.set_q_next(next.map(|t| format!("Next start: {t}")).unwrap_or_default().into());
+    m.set_q_next(next_start_text(next).into());
     crate::actions::open_queue_dialog();
+}
+
+/// The queue editor's "Next start: {t}" line, empty when the queue has no next run.
+fn next_start_text(next: Option<String>) -> String {
+    next.map(|t| i18n::t_with("Next start: {t}", &[("t", t)])).unwrap_or_default()
 }
 
 /// The editor's Save.
@@ -107,12 +116,12 @@ pub fn save_queue() {
     };
     for t in [&q.schedule.start_time, &q.schedule.stop_time].into_iter().flatten() {
         if !valid_time(t) {
-            m.set_message(format!("“{t}” is not a time like 02:30").into());
+            m.set_message(i18n::t_with("“{t}” is not a time like 02:30", &[("t", t.clone())]).into());
             return;
         }
     }
     if let Err(e) = a.core.upsert_queue(q) {
-        m.set_message(format!("Could not save the queue: {e:#}").into());
+        m.set_message(i18n::t_with("Could not save the queue: {e}", &[("e", format!("{e:#}"))]).into());
     }
 }
 
@@ -128,17 +137,34 @@ fn schedule_text(s: &prism_core::model::Schedule) -> String {
     }
     let mut out = match (&s.start_time, &s.stop_time) {
         (Some(a), Some(b)) => format!("{a}–{b}"),
-        (Some(a), None) => format!("from {a}"),
-        _ => "scheduled".to_string(),
+        (Some(a), None) => i18n::t_with("from {a}", &[("a", a.clone())]),
+        _ => i18n::t("scheduled"),
     };
     if let Some(d) = &s.once_date {
-        out += &format!(" on {d}");
+        out += &format!(" {}", i18n::t_with("on {d}", &[("d", d.clone())]));
     } else if !s.days.is_empty() && s.days.len() < 7 {
-        const NAMES: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-        let days: Vec<&str> = s.days.iter().filter_map(|d| (*d as usize).checked_sub(1).and_then(|i| NAMES.get(i)).copied()).collect();
+        let names = weekday_names();
+        let days: Vec<&str> = s
+            .days
+            .iter()
+            .filter_map(|d| (*d as usize).checked_sub(1).and_then(|i| names.get(i)).map(String::as_str))
+            .collect();
         out += &format!(" {}", days.join(" "));
     }
     out
+}
+
+/// The weekdays of the schedule line, Monday first, in the current language.
+fn weekday_names() -> [String; 7] {
+    [
+        i18n::t("Mon"),
+        i18n::t("Tue"),
+        i18n::t("Wed"),
+        i18n::t("Thu"),
+        i18n::t("Fri"),
+        i18n::t("Sat"),
+        i18n::t("Sun"),
+    ]
 }
 
 pub fn load_queues(queues: &[Queue]) {
@@ -154,19 +180,42 @@ pub fn load_queues(queues: &[Queue]) {
             *counts.entry(q).or_default() += 1;
         }
     }
-    let rows: Vec<QueueRow> = queues
+    a.queues.set_vec(queue_rows(queues, &counts));
+}
+
+/// The Queues page's rows, with `counts`: unfinished downloads per queue id.
+fn queue_rows(queues: &[Queue], counts: &HashMap<String, i32>) -> Vec<QueueRow> {
+    queues
         .iter()
         .map(|q| QueueRow {
             id: q.id.as_str().into(),
-            name: q.name.as_str().into(),
+            name: queue_display_name(q).into(),
             max: q.max_concurrent as i32,
             running: q.running,
             builtin: q.builtin,
             count: counts.get(&q.id).copied().unwrap_or(0),
             schedule: schedule_text(&q.schedule).into(),
         })
-        .collect();
-    a.queues.set_vec(rows);
+        .collect()
+}
+
+/// The language changed: the queue names and their schedules are strings already handed to the
+/// UI, so read the queues again and rebuild the rows.
+pub fn reload_queues() {
+    load_queues(&app().core.queues());
+}
+
+/// The language changed while the queue editor is open: its "Next start" line is a plain string
+/// handed to the UI, so rebuild it from the current schedule for the queue being edited.
+pub fn retranslate() {
+    let a = app();
+    let m = &a.main;
+    if m.get_dialog() != "queue" {
+        return;
+    }
+    let id = m.get_q_id().to_string();
+    let next = a.core.next_schedule_runs().into_iter().find(|(qid, _)| *qid == id).and_then(|(_, t)| t);
+    m.set_q_next(next_start_text(next).into());
 }
 
 pub fn load_settings(s: &Settings) {
@@ -175,4 +224,86 @@ pub fn load_settings(s: &Settings) {
     m.set_s_limiter_on(s.downloads.speed_limiter_enabled);
     m.set_show_categories(s.appearance.show_categories);
     crate::settings_page::refresh(s);
+}
+
+#[cfg(test)]
+mod tests {
+    use prism_core::model::Schedule;
+
+    use super::*;
+
+    /// The schedule is words in the user's language; the times and the date stay as they are.
+    #[test]
+    fn schedule_words_follow_current_language() {
+        let _guard = crate::i18n::test_lock();
+        let from = Schedule { enabled: true, start_time: Some("02:00".into()), ..Schedule::default() };
+        let once = Schedule {
+            enabled: true,
+            start_time: Some("02:00".into()),
+            once_date: Some("2026-12-16".into()),
+            ..Schedule::default()
+        };
+        let days = Schedule { enabled: true, days: vec![1, 3], ..Schedule::default() };
+        let off = Schedule::default();
+
+        crate::i18n::apply("en");
+        assert_eq!(schedule_text(&from), "from 02:00");
+        assert_eq!(schedule_text(&once), "from 02:00 on 2026-12-16");
+        assert_eq!(schedule_text(&days), "scheduled Mon Wed");
+        assert_eq!(schedule_text(&off), "");
+
+        crate::i18n::apply("ru");
+        assert_eq!(schedule_text(&from), "с 02:00");
+        assert_eq!(schedule_text(&once), "с 02:00 2026-12-16");
+        assert_eq!(schedule_text(&days), "по расписанию: Пн Ср");
+        assert_eq!(schedule_text(&off), "");
+
+        crate::i18n::apply("en");
+        assert_eq!(schedule_text(&from), "from 02:00");
+    }
+
+    /// The queue editor's "Next start" line follows the language; no next run is empty.
+    #[test]
+    fn next_start_text_follows_current_language() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert_eq!(next_start_text(Some("2026-12-17 02:00".into())), "Следующий запуск: 2026-12-17 02:00");
+        assert_eq!(next_start_text(None), "");
+        crate::i18n::apply("en");
+        assert_eq!(next_start_text(Some("2026-12-17 02:00".into())), "Next start: 2026-12-17 02:00");
+        assert_eq!(next_start_text(None), "");
+    }
+
+    /// The Queues page translates the built-in queue's name (not a user's own "Main queue") and
+    /// its schedule, and keeps the counts.
+    #[test]
+    fn queue_rows_translate_builtin_names_and_schedules() {
+        let _guard = crate::i18n::test_lock();
+        let main = Queue {
+            id: "main".into(),
+            name: "Main queue".into(),
+            max_concurrent: 3,
+            builtin: true,
+            schedule: Schedule { enabled: true, start_time: Some("02:00".into()), ..Schedule::default() },
+            ..Queue::default()
+        };
+        let custom = Queue { id: "u".into(), name: "Main queue".into(), builtin: false, ..Queue::default() };
+        let counts = HashMap::from([("main".to_string(), 2i32)]);
+
+        crate::i18n::apply("ru");
+        let rows = queue_rows(&[main.clone(), custom.clone()], &counts);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].name.as_str(), "Основная очередь");
+        assert_eq!(rows[0].schedule.as_str(), "с 02:00");
+        assert_eq!(rows[0].count, 2);
+        assert_eq!(rows[0].max, 3);
+        assert!(rows[0].builtin);
+        assert_eq!(rows[1].name.as_str(), "Main queue");
+        assert_eq!(rows[1].schedule.as_str(), "");
+
+        crate::i18n::apply("en");
+        let rows = queue_rows(&[main], &counts);
+        assert_eq!(rows[0].name.as_str(), "Main queue");
+        assert_eq!(rows[0].schedule.as_str(), "from 02:00");
+    }
 }

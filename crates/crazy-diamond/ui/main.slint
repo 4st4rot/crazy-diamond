@@ -90,41 +90,41 @@ component DownloadRow inherits Rectangle {
 
     ContextMenuArea {
         Menu {
-            if !root.item.trashed: MenuItem { title: "Open"; enabled: root.item.done; activated => { root.menu("open", ""); } }
-            if !root.item.trashed: MenuItem { title: "Show in folder"; activated => { root.menu("reveal", ""); } }
-            if !root.item.trashed: MenuItem { title: "Extract here"; enabled: root.item.done && root.item.archive; activated => { root.menu("extract", ""); } }
-            if !root.item.trashed: MenuItem { title: "Convert or make smaller…"; enabled: root.item.done; activated => { root.menu("tools", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Open"); enabled: root.item.done; activated => { root.menu("open", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Show in folder"); activated => { root.menu("reveal", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Extract here"); enabled: root.item.done && root.item.archive; activated => { root.menu("extract", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Convert or make smaller…"); enabled: root.item.done; activated => { root.menu("tools", ""); } }
             if !root.item.trashed: MenuSeparator {}
-            if !root.item.trashed: MenuItem { title: "Resume"; activated => { root.menu("resume", ""); } }
-            if !root.item.trashed: MenuItem { title: "Pause"; activated => { root.menu("pause", ""); } }
-            if !root.item.trashed: MenuItem { title: "Download again"; activated => { root.menu("redownload", ""); } }
-            if !root.item.trashed: MenuItem { title: "Refresh download address…"; enabled: !root.item.done; activated => { root.menu("refresh-url", ""); } }
-            if !root.item.trashed: MenuItem { title: "Speed limit…"; activated => { root.menu("speed-limit", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Resume"); activated => { root.menu("resume", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Pause"); activated => { root.menu("pause", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Download again"); activated => { root.menu("redownload", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Refresh download address…"); enabled: !root.item.done; activated => { root.menu("refresh-url", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Speed limit…"); activated => { root.menu("speed-limit", ""); } }
             if !root.item.trashed: MenuSeparator {}
-            if !root.item.trashed: MenuItem { title: "Move to folder…"; activated => { root.menu("move-folder", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Move to folder…"); activated => { root.menu("move-folder", ""); } }
             if !root.item.trashed: Menu {
-                    title: "Move to category";
+                    title: @tr("Move to category");
                     for c in root.categories: MenuItem { title: c.label; activated => { root.menu("category", c.key); } }
                 }
             if !root.item.trashed: Menu {
-                    title: "Move to queue";
+                    title: @tr("Move to queue");
                     for q in root.queues: MenuItem { title: q.label; activated => { root.menu("queue", q.key); } }
                     MenuSeparator {}
-                    MenuItem { title: "Remove from queue"; enabled: root.item.in-queue; activated => { root.menu("queue", ""); } }
+                    MenuItem { title: @tr("Remove from queue"); enabled: root.item.in-queue; activated => { root.menu("queue", ""); } }
                 }
-            if !root.item.trashed: MenuItem { title: "Move up in queue"; enabled: root.item.in-queue; activated => { root.menu("queue-up", ""); } }
-            if !root.item.trashed: MenuItem { title: "Move down in queue"; enabled: root.item.in-queue; activated => { root.menu("queue-down", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Move up in queue"); enabled: root.item.in-queue; activated => { root.menu("queue-up", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Move down in queue"); enabled: root.item.in-queue; activated => { root.menu("queue-down", ""); } }
             if !root.item.trashed: MenuSeparator {}
-            if !root.item.trashed: MenuItem { title: "Copy link"; activated => { root.menu("copy", ""); } }
-            if !root.item.trashed: MenuItem { title: "Details"; activated => { root.menu("details", ""); } }
-            if !root.item.trashed: MenuItem { title: root.item.pinned ? "Stop keeping in list" : "Keep in list"; activated => { root.menu("pin", ""); } }
-            if !root.item.trashed: MenuItem { title: "Properties…"; activated => { root.menu("properties", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Copy link"); activated => { root.menu("copy", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Details"); activated => { root.menu("details", ""); } }
+            if !root.item.trashed: MenuItem { title: root.item.pinned ? @tr("Stop keeping in list") : @tr("Keep in list"); activated => { root.menu("pin", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Properties…"); activated => { root.menu("properties", ""); } }
             if !root.item.trashed: MenuSeparator {}
-            if !root.item.trashed: MenuItem { title: "Delete"; activated => { root.menu("delete", ""); } }
-            if !root.item.trashed: MenuItem { title: "Delete with files…"; activated => { root.menu("delete-files", ""); } }
-            if root.item.trashed: MenuItem { title: "Restore"; activated => { root.menu("restore", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Delete"); activated => { root.menu("delete", ""); } }
+            if !root.item.trashed: MenuItem { title: @tr("Delete with files…"); activated => { root.menu("delete-files", ""); } }
+            if root.item.trashed: MenuItem { title: @tr("Restore"); activated => { root.menu("restore", ""); } }
             if root.item.trashed: MenuSeparator {}
-            if root.item.trashed: MenuItem { title: "Delete permanently…"; activated => { root.menu("delete-permanent", ""); } }
+            if root.item.trashed: MenuItem { title: @tr("Delete permanently…"); activated => { root.menu("delete-permanent", ""); } }
         }
     }
 
@@ -169,9 +169,9 @@ component DownloadRow inherits Rectangle {
             spacing: 6px;
             padding-top: 14px;
             padding-bottom: 14px;
-            if root.item.can-start && !root.item.trashed: PButton { text: "\u{f04b}"; tip: "Resume"; clicked => { root.start(); } }
-            if root.item.can-pause: PButton { text: "\u{f04c}"; tip: "Pause"; clicked => { root.pause(); } }
-            if root.item.done && !root.item.trashed: PButton { text: "\u{f07c}"; tip: "Show in folder"; clicked => { root.menu("reveal", ""); } }
+            if root.item.can-start && !root.item.trashed: PButton { icon: "\u{f04b}"; tip: @tr("Resume"); clicked => { root.start(); } }
+            if root.item.can-pause: PButton { icon: "\u{f04c}"; tip: @tr("Pause"); clicked => { root.pause(); } }
+            if root.item.done && !root.item.trashed: PButton { icon: "\u{f07c}"; tip: @tr("Show in folder"); clicked => { root.menu("reveal", ""); } }
         }
     }
 }
@@ -206,22 +206,22 @@ component DownloadsPage inherits VerticalLayout {
     HorizontalLayout {
         spacing: 8px;
         url := LineEdit {
-            placeholder-text: "Paste a download link";
+            placeholder-text: @tr("Paste a download link");
             accepted(text) => { if (text != "") { root.add-url(text); self.text = ""; } }
         }
         PButton {
-            text: "Add";
+            text: @tr("Add");
             primary: true;
             active: url.text != "";
             clicked => { root.add-url(url.text); url.text = ""; }
         }
         PButton {
-            text: "Video…";
+            text: @tr("Video…");
             active: url.text != "";
             clicked => { root.add-video(url.text); url.text = ""; }
         }
-        PButton { text: "\u{f0c5}  Batch…"; tip: "Download many links or a numbered pattern"; clicked => { root.open-batch(); } }
-        PButton { text: "\u{f0e8}  Torrent…"; tip: "Open a .torrent file"; clicked => { root.open-torrent(); } }
+        PButton { icon: "\u{f0c5}"; text: @tr("Batch…"); tip: @tr("Download many links or a numbered pattern"); clicked => { root.open-batch(); } }
+        PButton { icon: "\u{f0e8}"; text: @tr("Torrent…"); tip: @tr("Open a .torrent file"); clicked => { root.open-torrent(); } }
     }
     HorizontalLayout {
         spacing: 6px;
@@ -233,7 +233,7 @@ component DownloadsPage inherits VerticalLayout {
             vertical-alignment: center;
         }
         Text {
-            text: root.selected-count > 0 ? root.selected-count + " selected" : "";
+            text: root.selected-count > 0 ? @tr("{} selected", root.selected-count) : "";
             color: Theme.text-3;
             font-size: Theme.text-sm;
             vertical-alignment: center;
@@ -241,27 +241,28 @@ component DownloadsPage inherits VerticalLayout {
         Rectangle { horizontal-stretch: 1; }
         if root.view != "trash": HorizontalLayout {
             spacing: 6px;
-            PButton { text: "\u{f04b}  Resume"; active: root.selected-count > 0; clicked => { root.selection("resume"); } }
-            PButton { text: "\u{f04c}  Pause"; active: root.selected-count > 0; clicked => { root.selection("pause"); } }
-            PButton { text: "\u{f1f8}  Delete"; danger: true; active: root.selected-count > 0; clicked => { root.selection("delete"); } }
+            PButton { icon: "\u{f04b}"; text: @tr("Resume"); active: root.selected-count > 0; clicked => { root.selection("resume"); } }
+            PButton { icon: "\u{f04c}"; text: @tr("Pause"); active: root.selected-count > 0; clicked => { root.selection("pause"); } }
+            PButton { icon: "\u{f1f8}"; text: @tr("Delete"); danger: true; active: root.selected-count > 0; clicked => { root.selection("delete"); } }
             Rectangle { width: 6px; }
-            PButton { text: "Resume all"; clicked => { root.resume-all(); } }
-            PButton { text: "Pause all"; clicked => { root.pause-all(); } }
+            PButton { text: @tr("Resume all"); clicked => { root.resume-all(); } }
+            PButton { text: @tr("Pause all"); clicked => { root.pause-all(); } }
             PButton {
-                text: root.limiter-on ? "\u{f0e4}  Limiter on" : "\u{f0e4}  Limiter off";
+                icon: "\u{f0e4}";
+                text: root.limiter-on ? @tr("Limiter on") : @tr("Limiter off");
                 primary: root.limiter-on;
                 clicked => { root.toggle-limiter(); }
             }
         }
         if root.view == "trash": HorizontalLayout {
             spacing: 6px;
-            PButton { text: "Restore"; active: root.selected-count > 0; clicked => { root.selection("restore"); } }
-            PButton { text: "Delete permanently"; danger: true; active: root.selected-count > 0; clicked => { root.selection("delete-permanent"); } }
-            PButton { text: "Empty trash"; danger: true; active: root.rows.length > 0; clicked => { root.empty-trash(); } }
+            PButton { text: @tr("Restore"); active: root.selected-count > 0; clicked => { root.selection("restore"); } }
+            PButton { text: @tr("Delete permanently"); danger: true; active: root.selected-count > 0; clicked => { root.selection("delete-permanent"); } }
+            PButton { text: @tr("Empty trash"); danger: true; active: root.rows.length > 0; clicked => { root.empty-trash(); } }
         }
         LineEdit {
             width: 200px;
-            placeholder-text: "\u{f002}  Search";
+            placeholder-text: "\u{f002}  " + @tr("Search");
             text <=> root.search;
             edited(t) => { root.search-changed(t); }
         }
@@ -279,9 +280,9 @@ component DownloadsPage inherits VerticalLayout {
                 reject
             }
             if root.rows.length == 0: Text {
-                text: root.search != "" ? "Nothing matches your search."
-                    : root.view == "trash" ? "The trash is empty."
-                    : "No downloads here. Paste a link above to start one.";
+                text: root.search != "" ? @tr("Nothing matches your search.")
+                    : root.view == "trash" ? @tr("The trash is empty.")
+                    : @tr("No downloads here. Paste a link above to start one.");
                 color: Theme.text-3;
                 horizontal-alignment: center;
                 vertical-alignment: center;
@@ -312,11 +313,11 @@ component QueuesPage inherits VerticalLayout {
 
     spacing: 12px;
     HorizontalLayout {
-        Text { text: "Queues"; color: Theme.text; font-size: Theme.text-xl; font-weight: 700; horizontal-stretch: 1; }
-        PButton { text: "New queue…"; primary: true; clicked => { root.edit-queue(""); } }
+        Text { text: @tr("Queues"); color: Theme.text; font-size: Theme.text-xl; font-weight: 700; horizontal-stretch: 1; }
+        PButton { text: @tr("New queue…"); primary: true; clicked => { root.edit-queue(""); } }
     }
     Text {
-        text: "A queue runs its downloads a few at a time, and can start and stop on a schedule. Downloads you start yourself use the main queue.";
+        text: @tr("A queue runs its downloads a few at a time, and can start and stop on a schedule. Downloads you start yourself use the main queue.");
         color: Theme.text-2;
         wrap: word-wrap;
     }
@@ -337,13 +338,13 @@ component QueuesPage inherits VerticalLayout {
                         horizontal-stretch: 1;
                         Text { text: q.name; color: Theme.text; font-weight: 500; }
                         Text {
-                            text: (q.running ? "Running" : "Stopped") + " · " + q.count + " downloads" + (q.schedule != "" ? " · " + q.schedule : "");
+                            text: (q.running ? @tr("Running") : @tr("Stopped")) + " · " + @tr("{} downloads", q.count) + (q.schedule != "" ? " · " + q.schedule : "");
                             color: q.running ? Theme.success : Theme.text-3;
                             font-size: Theme.text-sm;
                             overflow: elide;
                         }
                     }
-                    Text { text: "At a time"; color: Theme.text-2; vertical-alignment: center; }
+                    Text { text: @tr("At a time"); color: Theme.text-2; vertical-alignment: center; }
                     SpinBox {
                         width: 100px;
                         height: 36px;
@@ -352,10 +353,10 @@ component QueuesPage inherits VerticalLayout {
                         value: q.max;
                         edited(v) => { root.set-queue-max(q.id, v); }
                     }
-                    if !q.running: PButton { text: "Start"; clicked => { root.start-queue(q.id); } }
-                    if q.running: PButton { text: "Stop"; clicked => { root.stop-queue(q.id); } }
-                    PButton { text: "Schedule…"; clicked => { root.edit-queue(q.id); } }
-                    if !q.builtin: PButton { text: "Delete"; danger: true; clicked => { root.delete-queue(q.id); } }
+                    if !q.running: PButton { text: @tr("Start"); clicked => { root.start-queue(q.id); } }
+                    if q.running: PButton { text: @tr("Stop"); clicked => { root.stop-queue(q.id); } }
+                    PButton { text: @tr("Schedule…"); clicked => { root.edit-queue(q.id); } }
+                    if !q.builtin: PButton { text: @tr("Delete"); danger: true; clicked => { root.delete-queue(q.id); } }
                 }
             }
         }
@@ -373,7 +374,7 @@ component StatList inherits VerticalLayout {
     in property <[StatBar]> bars;
     spacing: 8px;
     Caption { text: root.title; }
-    if root.bars.length == 0: Text { text: "Nothing yet."; color: Theme.text-3; }
+    if root.bars.length == 0: Text { text: @tr("Nothing yet."); color: Theme.text-3; }
     for b in root.bars: VerticalLayout {
         spacing: 3px;
         HorizontalLayout {
@@ -394,12 +395,12 @@ component StatisticsPage inherits VerticalLayout {
     callback clear();
     spacing: 12px;
     HorizontalLayout {
-        Text { text: "Statistics"; color: Theme.text; font-size: Theme.text-xl; font-weight: 700; horizontal-stretch: 1; }
-        PButton { text: "Clear statistics"; danger: true; clicked => { root.clear(); } }
+        Text { text: @tr("Statistics"); color: Theme.text; font-size: Theme.text-xl; font-weight: 700; horizontal-stretch: 1; }
+        PButton { text: @tr("Clear statistics"); danger: true; clicked => { root.clear(); } }
     }
     HorizontalLayout {
         spacing: 12px;
-        for t in [{ l: "DOWNLOADED", v: root.total-bytes }, { l: "FILES", v: root.total-files }, { l: "TODAY", v: root.today }]: Card {
+        for t in [{ l: @tr("DOWNLOADED"), v: root.total-bytes }, { l: @tr("FILES"), v: root.total-files }, { l: @tr("TODAY"), v: root.today }]: Card {
             height: 76px;
             VerticalLayout {
                 padding: 14px;
@@ -414,7 +415,7 @@ component StatisticsPage inherits VerticalLayout {
         VerticalLayout {
             padding: 14px;
             spacing: 8px;
-            Caption { text: "LAST 30 DAYS"; }
+            Caption { text: @tr("LAST 30 DAYS"); }
             HorizontalLayout {
                 spacing: 3px;
                 for d in root.days: Rectangle {
@@ -444,7 +445,7 @@ component StatisticsPage inherits VerticalLayout {
                 VerticalLayout {
                     padding: 14px;
                     alignment: LayoutAlignment.start;
-                    StatList { title: "SITES"; bars: root.hosts; }
+                    StatList { title: @tr("SITES"); bars: root.hosts; }
                 }
             }
         }
@@ -453,7 +454,7 @@ component StatisticsPage inherits VerticalLayout {
                 VerticalLayout {
                     padding: 14px;
                     alignment: LayoutAlignment.start;
-                    StatList { title: "CATEGORIES"; bars: root.categories; }
+                    StatList { title: @tr("CATEGORIES"); bars: root.categories; }
                 }
             }
         }
@@ -480,6 +481,8 @@ component SettingsPage inherits HorizontalLayout {
     in property <[SettingField]> fields;
     in-out property <int> section;
     in property <string> browser-status;
+    // Index of the Browser section, so the status line does not key off translated text.
+    in property <int> browser-section: -1;
     callback show(int);
     callback set-bool(int, bool);
     callback set-int(int, int);
@@ -492,7 +495,7 @@ component SettingsPage inherits HorizontalLayout {
         width: 170px;
         spacing: 2px;
         alignment: LayoutAlignment.start;
-        Text { text: "Settings"; color: Theme.text; font-size: Theme.text-xl; font-weight: 700; }
+        Text { text: @tr("Settings"); color: Theme.text; font-size: Theme.text-xl; font-weight: 700; }
         Rectangle { height: 8px; }
         for name[n] in root.sections: NavItem {
             text: name;
@@ -508,7 +511,7 @@ component SettingsPage inherits HorizontalLayout {
                 spacing: 14px;
                 alignment: LayoutAlignment.start;
                 Text { text: root.sections[root.section]; color: Theme.text; font-size: Theme.text-lg; font-weight: 700; }
-                if root.sections[root.section] == "Browser": Text {
+                if root.section == root.browser-section: Text {
                     text: root.browser-status;
                     color: Theme.text-3;
                     wrap: word-wrap;
@@ -551,7 +554,7 @@ component SettingsPage inherits HorizontalLayout {
                     if f.kind == 6: HorizontalLayout {
                         spacing: 8px;
                         LineEdit { text: f.t; edited(t) => { root.set-text(i, t); } }
-                        PButton { text: "Browse…"; clicked => { root.action(i); } }
+                        PButton { text: @tr("Browse…"); clicked => { root.action(i); } }
                     }
                     if f.kind == 7: HorizontalLayout {
                         alignment: LayoutAlignment.start;
@@ -566,7 +569,7 @@ component SettingsPage inherits HorizontalLayout {
 
 export component MainWindow inherits Window {
     default-font-family: Theme.ui-font;
-    title: "Crazy Diamond";
+    title: @tr("Crazy Diamond");
     icon: @image-url("icon.svg");
     preferred-width: 1180px;
     preferred-height: 720px;
@@ -598,6 +601,7 @@ export component MainWindow inherits Window {
     in property <[SettingField]> settings-fields;
     in-out property <int> settings-section;
     in property <string> browser-status;
+    in property <int> settings-browser-section: -1;
 
     // The open dialog: "", "delete", "properties", "refresh-url", "speed-limit", "category",
     // "redownload".
@@ -736,7 +740,7 @@ export component MainWindow inherits Window {
                         width: 26px;
                         height: 26px;
                     }
-                    Text { text: "Crazy Diamond"; color: Theme.text; font-size: Theme.text-lg; font-weight: 700; vertical-alignment: center; }
+                    Text { text: @tr("Crazy Diamond"); color: Theme.text; font-size: Theme.text-lg; font-weight: 700; vertical-alignment: center; }
                 }
                 Flickable {
                     vertical-stretch: 1;
@@ -754,17 +758,17 @@ export component MainWindow inherits Window {
                             padding-top: 14px;
                             padding-left: 10px;
                             padding-bottom: 4px;
-                            Caption { text: "CATEGORIES"; vertical-alignment: center; horizontal-stretch: 1; }
-                            PButton { text: "+"; tip: "New category"; height: 22px; clicked => { root.new-category(); } }
+                            Caption { text: @tr("CATEGORIES"); vertical-alignment: center; horizontal-stretch: 1; }
+                            PButton { text: "+"; tip: @tr("New category"); height: 22px; clicked => { root.new-category(); } }
                         }
                         for c in root.side-categories: ContextMenuArea {
                             visible: root.show-categories;
                             height: root.show-categories ? 34px : 0px;
                             Menu {
-                                MenuItem { title: "Edit category…"; activated => { root.side-menu("edit-category", c.key); } }
-                                MenuItem { title: "Open folder"; activated => { root.side-menu("open-category-folder", c.key); } }
+                                MenuItem { title: @tr("Edit category…"); activated => { root.side-menu("edit-category", c.key); } }
+                                MenuItem { title: @tr("Open folder"); activated => { root.side-menu("open-category-folder", c.key); } }
                                 MenuSeparator {}
-                                MenuItem { title: "Delete category"; enabled: !c.builtin; activated => { root.side-menu("delete-category", c.key); } }
+                                MenuItem { title: @tr("Delete category"); enabled: !c.builtin; activated => { root.side-menu("delete-category", c.key); } }
                             }
                             NavItem {
                                 text: c.label;
@@ -778,15 +782,15 @@ export component MainWindow inherits Window {
                             padding-top: 14px;
                             padding-left: 10px;
                             padding-bottom: 4px;
-                            Caption { text: "QUEUES"; vertical-alignment: center; horizontal-stretch: 1; }
-                            PButton { text: "\u{f013}"; tip: "Manage queues"; height: 22px; clicked => { root.page = 1; } }
+                            Caption { text: @tr("QUEUES"); vertical-alignment: center; horizontal-stretch: 1; }
+                            PButton { icon: "\u{f013}"; tip: @tr("Manage queues"); height: 22px; clicked => { root.page = 1; } }
                         }
                         for q in root.side-queues: ContextMenuArea {
                             Menu {
-                                MenuItem { title: q.running ? "Stop queue" : "Start queue"; activated => { root.side-menu(q.running ? "stop-queue" : "start-queue", q.key); } }
-                                MenuItem { title: "Manage queues…"; activated => { root.page = 1; } }
+                                MenuItem { title: q.running ? @tr("Stop queue") : @tr("Start queue"); activated => { root.side-menu(q.running ? "stop-queue" : "start-queue", q.key); } }
+                                MenuItem { title: @tr("Manage queues…"); activated => { root.page = 1; } }
                                 MenuSeparator {}
-                                MenuItem { title: "Delete queue"; enabled: !q.builtin; activated => { root.side-menu("delete-queue", q.key); } }
+                                MenuItem { title: @tr("Delete queue"); enabled: !q.builtin; activated => { root.side-menu("delete-queue", q.key); } }
                             }
                             NavItem {
                                 text: q.label;
@@ -800,12 +804,12 @@ export component MainWindow inherits Window {
                     }
                 }
                 Rectangle { height: 1px; background: Theme.border-subtle; }
-                NavItem { text: "Website grabber"; icon: "\u{f0ac}"; selected: root.page == 4; clicked => { root.page = 4; } }
-                NavItem { text: "Media tools"; icon: "\u{f0ad}"; selected: root.page == 5; clicked => { root.page = 5; } }
-                NavItem { text: "Hugging Face models"; icon: "\u{f1b2}"; clicked => { root.open-models(); } }
-                NavItem { text: "Statistics"; icon: "\u{f080}"; selected: root.page == 3; clicked => { root.page = 3; root.show-statistics(); } }
-                NavItem { text: "Settings"; icon: "\u{f013}"; selected: root.page == 2; clicked => { root.page = 2; } }
-                Text { text: "Version " + root.version; color: Theme.text-3; font-size: Theme.text-xs; x: 14px; }
+                NavItem { text: @tr("Website grabber"); icon: "\u{f0ac}"; selected: root.page == 4; clicked => { root.page = 4; } }
+                NavItem { text: @tr("Media tools"); icon: "\u{f0ad}"; selected: root.page == 5; clicked => { root.page = 5; } }
+                NavItem { text: @tr("Hugging Face models"); icon: "\u{f1b2}"; clicked => { root.open-models(); } }
+                NavItem { text: @tr("Statistics"); icon: "\u{f080}"; selected: root.page == 3; clicked => { root.page = 3; root.show-statistics(); } }
+                NavItem { text: @tr("Settings"); icon: "\u{f013}"; selected: root.page == 2; clicked => { root.page = 2; } }
+                Text { text: @tr("Version {}", root.version); color: Theme.text-3; font-size: Theme.text-xs; x: 14px; }
             }
         }
         VerticalLayout {
@@ -856,6 +860,7 @@ export component MainWindow inherits Window {
                     fields: root.settings-fields;
                     section <=> root.settings-section;
                     browser-status: root.browser-status;
+                    browser-section: root.settings-browser-section;
                     show(n) => { root.settings-show(n); }
                     set-bool(i, b) => { root.setting-bool(i, b); }
                     set-int(i, v) => { root.setting-int(i, v); }
@@ -927,9 +932,9 @@ export component MainWindow inherits Window {
                     Text { text: root.status-text; color: Theme.text-2; font-size: Theme.text-sm; vertical-alignment: center; }
                     Text { text: root.total-speed; font-family: Theme.mono-font; color: Theme.accent; font-size: Theme.text-sm; vertical-alignment: center; }
                     Text { text: root.message; color: Theme.text-3; font-size: Theme.text-sm; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                    if root.s-limiter-on: Text { text: "\u{f0e4} " + root.s-speed-limit-kb + " KB/s"; color: Theme.warning; font-size: Theme.text-sm; vertical-alignment: center; }
+                    if root.s-limiter-on: Text { text: "\u{f0e4} " + @tr("{} KB/s", root.s-speed-limit-kb); color: Theme.warning; font-size: Theme.text-sm; vertical-alignment: center; }
                     Text { text: root.free-space; font-family: Theme.mono-font; color: Theme.text-3; font-size: Theme.text-sm; vertical-alignment: center; }
-                    PButton { text: "\u{f2d2}"; tip: "Mini window"; height: 22px; y: 3px; clicked => { root.toggle-mini(); } }
+                    PButton { icon: "\u{f2d2}"; tip: @tr("Mini window"); height: 22px; y: 3px; clicked => { root.toggle-mini(); } }
                 }
             }
         }
@@ -938,53 +943,53 @@ export component MainWindow inherits Window {
     // ----- dialogs -----------------------------------------------------------------------
 
     if root.dialog == "delete" || root.dialog == "redownload": Modal {
-        title: root.dialog == "redownload" ? "Download again?" : root.d-permanent ? "Delete permanently?" : "Delete downloads?";
+        title: root.dialog == "redownload" ? @tr("Download again?") : root.d-permanent ? @tr("Delete permanently?") : @tr("Delete downloads?");
         dismiss => { root.dialog = ""; }
         Text { text: root.d-text; color: Theme.text-2; wrap: word-wrap; }
-        if root.dialog == "delete": CheckBox { text: "Also delete the files from disk"; checked <=> root.d-with-files; }
+        if root.dialog == "delete": CheckBox { text: @tr("Also delete the files from disk"); checked <=> root.d-with-files; }
         HorizontalLayout {
             alignment: LayoutAlignment.end;
             spacing: 8px;
-            PButton { text: "Cancel"; clicked => { root.dialog = ""; } }
-            PButton { text: root.dialog == "redownload" ? "Download again" : "Delete"; primary: true; clicked => { root.dialog-ok(); } }
+            PButton { text: @tr("Cancel"); clicked => { root.dialog = ""; } }
+            PButton { text: root.dialog == "redownload" ? @tr("Download again") : @tr("Delete"); primary: true; clicked => { root.dialog-ok(); } }
         }
     }
 
     if root.dialog == "properties": Modal {
-        title: "Properties";
+        title: @tr("Properties");
         card-width: 560px;
         dismiss => { root.dialog = ""; }
-        Field { label: "File name"; LineEdit { text <=> root.p-name; } }
+        Field { label: @tr("File name"); LineEdit { text <=> root.p-name; } }
         Field {
-            label: "Folder";
+            label: @tr("Folder");
             HorizontalLayout {
                 spacing: 8px;
                 LineEdit { text <=> root.p-folder; }
-                PButton { text: "Browse…"; clicked => { root.dialog-browse(); } }
+                PButton { text: @tr("Browse…"); clicked => { root.dialog-browse(); } }
             }
         }
-        Field { label: "Address"; LineEdit { text <=> root.p-url; } }
-        Field { label: "Description"; LineEdit { text <=> root.p-description; } }
-        Field { label: "Checksum (e.g. sha256:…), checked when the download finishes"; LineEdit { text <=> root.p-checksum; } }
+        Field { label: @tr("Address"); LineEdit { text <=> root.p-url; } }
+        Field { label: @tr("Description"); LineEdit { text <=> root.p-description; } }
+        Field { label: @tr("Checksum (e.g. sha256:…), checked when the download finishes"); LineEdit { text <=> root.p-checksum; } }
         HorizontalLayout {
             spacing: 16px;
-            Field { label: "Connections"; SpinBox { minimum: 1; maximum: 32; value <=> root.p-connections; } }
-            Field { label: "Speed limit (KB/s, 0 = none)"; SpinBox { minimum: 0; maximum: 10000000; value <=> root.p-limit-kb; } }
+            Field { label: @tr("Connections"); SpinBox { minimum: 1; maximum: 32; value <=> root.p-connections; } }
+            Field { label: @tr("Speed limit (KB/s, 0 = none)"); SpinBox { minimum: 0; maximum: 10000000; value <=> root.p-limit-kb; } }
         }
         HorizontalLayout {
             alignment: LayoutAlignment.end;
             spacing: 8px;
-            PButton { text: "Cancel"; clicked => { root.dialog = ""; } }
-            PButton { text: "Save"; primary: true; clicked => { root.dialog-ok(); } }
+            PButton { text: @tr("Cancel"); clicked => { root.dialog = ""; } }
+            PButton { text: @tr("Save"); primary: true; clicked => { root.dialog-ok(); } }
         }
     }
 
     if root.dialog == "refresh-url": Modal {
-        title: "Refresh download address";
+        title: @tr("Refresh download address");
         card-width: 560px;
         dismiss => { root.dialog = ""; }
         Text {
-            text: "When a link expires, paste a fresh one for the same file. The download carries on from where it stopped.";
+            text: @tr("When a link expires, paste a fresh one for the same file. The download carries on from where it stopped.");
             color: Theme.text-2;
             wrap: word-wrap;
         }
@@ -992,111 +997,111 @@ export component MainWindow inherits Window {
         HorizontalLayout {
             alignment: LayoutAlignment.end;
             spacing: 8px;
-            PButton { text: "Cancel"; clicked => { root.dialog = ""; } }
-            PButton { text: "Use this address"; primary: true; active: root.p-url != ""; clicked => { root.dialog-ok(); } }
+            PButton { text: @tr("Cancel"); clicked => { root.dialog = ""; } }
+            PButton { text: @tr("Use this address"); primary: true; active: root.p-url != ""; clicked => { root.dialog-ok(); } }
         }
     }
 
     if root.dialog == "speed-limit": Modal {
-        title: "Speed limit";
+        title: @tr("Speed limit");
         dismiss => { root.dialog = ""; }
         Text { text: root.d-text; color: Theme.text-2; wrap: word-wrap; }
         HorizontalLayout {
             spacing: 10px;
-            Text { text: "KB/s (0 = no limit)"; color: Theme.text-2; vertical-alignment: center; horizontal-stretch: 1; }
+            Text { text: @tr("KB/s (0 = no limit)"); color: Theme.text-2; vertical-alignment: center; horizontal-stretch: 1; }
             SpinBox { width: 140px; minimum: 0; maximum: 10000000; value <=> root.p-limit-kb; }
         }
         HorizontalLayout {
             alignment: LayoutAlignment.end;
             spacing: 8px;
-            PButton { text: "Cancel"; clicked => { root.dialog = ""; } }
-            PButton { text: "Set limit"; primary: true; clicked => { root.dialog-ok(); } }
+            PButton { text: @tr("Cancel"); clicked => { root.dialog = ""; } }
+            PButton { text: @tr("Set limit"); primary: true; clicked => { root.dialog-ok(); } }
         }
     }
 
     if root.dialog == "category": Modal {
-        title: root.c-id == "" ? "New category" : "Edit category";
+        title: root.c-id == "" ? @tr("New category") : @tr("Edit category");
         card-width: 520px;
         dismiss => { root.dialog = ""; }
-        Field { label: "Name"; LineEdit { text <=> root.c-name; } }
-        Field { label: "File types (extensions, separated by spaces or commas)"; LineEdit { text <=> root.c-extensions; } }
+        Field { label: @tr("Name"); LineEdit { text <=> root.c-name; } }
+        Field { label: @tr("File types (extensions, separated by spaces or commas)"); LineEdit { text <=> root.c-extensions; } }
         Field {
-            label: "Save to (empty = the default folder)";
+            label: @tr("Save to (empty = the default folder)");
             HorizontalLayout {
                 spacing: 8px;
                 LineEdit { text <=> root.c-folder; }
-                PButton { text: "Browse…"; clicked => { root.dialog-browse(); } }
+                PButton { text: @tr("Browse…"); clicked => { root.dialog-browse(); } }
             }
         }
         HorizontalLayout {
             spacing: 8px;
-            if root.c-id != "" && !root.c-builtin: PButton { text: "Delete"; danger: true; clicked => { root.dialog-delete-category(); } }
+            if root.c-id != "" && !root.c-builtin: PButton { text: @tr("Delete"); danger: true; clicked => { root.dialog-delete-category(); } }
             Rectangle { horizontal-stretch: 1; }
-            PButton { text: "Cancel"; clicked => { root.dialog = ""; } }
-            PButton { text: "Save"; primary: true; active: root.c-name != ""; clicked => { root.dialog-ok(); } }
+            PButton { text: @tr("Cancel"); clicked => { root.dialog = ""; } }
+            PButton { text: @tr("Save"); primary: true; active: root.c-name != ""; clicked => { root.dialog-ok(); } }
         }
     }
 
     if root.dialog == "queue": Modal {
-        title: root.q-id == "" ? "New queue" : "Queue “" + root.q-name + "”";
+        title: root.q-id == "" ? @tr("New queue") : @tr("Queue “{}”", root.q-name);
         card-width: 600px;
         dismiss => { root.dialog = ""; }
         HorizontalLayout {
             spacing: 16px;
-            Field { label: "Name"; horizontal-stretch: 2; LineEdit { text <=> root.q-name; } }
-            Field { label: "At a time"; SpinBox { minimum: 1; maximum: 32; value <=> root.q-max; } }
-            Field { label: "Speed limit (KB/s, 0 = none)"; SpinBox { minimum: 0; maximum: 10000000; value <=> root.q-limit-kb; } }
+            Field { label: @tr("Name"); horizontal-stretch: 2; LineEdit { text <=> root.q-name; } }
+            Field { label: @tr("At a time"); SpinBox { minimum: 1; maximum: 32; value <=> root.q-max; } }
+            Field { label: @tr("Speed limit (KB/s, 0 = none)"); SpinBox { minimum: 0; maximum: 10000000; value <=> root.q-limit-kb; } }
         }
-        CheckBox { text: "Start and stop on a schedule"; checked <=> root.q-scheduled; }
+        CheckBox { text: @tr("Start and stop on a schedule"); checked <=> root.q-scheduled; }
         if root.q-scheduled: VerticalLayout {
             spacing: 10px;
             HorizontalLayout {
                 spacing: 16px;
-                Field { label: "Start at"; horizontal-stretch: 1; LineEdit { text <=> root.q-start; placeholder-text: "e.g. 02:00"; } }
-                Field { label: "Stop at"; horizontal-stretch: 1; LineEdit { text <=> root.q-stop; placeholder-text: "HH:MM or when done"; } }
-                Field { label: "Only on this date"; horizontal-stretch: 1; LineEdit { text <=> root.q-once; placeholder-text: "YYYY-MM-DD or repeat"; } }
+                Field { label: @tr("Start at"); horizontal-stretch: 1; LineEdit { text <=> root.q-start; placeholder-text: @tr("e.g. 02:00"); } }
+                Field { label: @tr("Stop at"); horizontal-stretch: 1; LineEdit { text <=> root.q-stop; placeholder-text: @tr("HH:MM or when done"); } }
+                Field { label: @tr("Only on this date"); horizontal-stretch: 1; LineEdit { text <=> root.q-once; placeholder-text: @tr("YYYY-MM-DD or repeat"); } }
             }
             Field {
-                label: "On these days (none = every day)";
+                label: @tr("On these days (none = every day)");
                 HorizontalLayout {
                     spacing: 4px;
-                    for day[n] in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]: CheckBox {
+                    for day[n] in [@tr("Mon"), @tr("Tue"), @tr("Wed"), @tr("Thu"), @tr("Fri"), @tr("Sat"), @tr("Sun")]: CheckBox {
                         text: day;
                         checked: root.q-days[n];
                         toggled => { root.q-toggle-day(n, self.checked); }
                     }
                 }
             }
-            CheckBox { text: "Wake the computer to start"; checked <=> root.q-wake; }
-            CheckBox { text: "Retry failed downloads when the queue starts"; checked <=> root.q-retry; }
+            CheckBox { text: @tr("Wake the computer to start"); checked <=> root.q-wake; }
+            CheckBox { text: @tr("Retry failed downloads when the queue starts"); checked <=> root.q-retry; }
         }
         Field {
-            label: "When the queue finishes";
+            label: @tr("When the queue finishes");
             HorizontalLayout {
                 spacing: 8px;
                 ComboBox {
                     width: 220px;
-                    model: ["Do nothing", "Quit Crazy Diamond", "Sleep", "Hibernate", "Shut down", "Lock the screen", "Play a sound", "Run a command"];
+                    model: [@tr("Do nothing"), @tr("Quit Crazy Diamond"), @tr("Sleep"), @tr("Hibernate"), @tr("Shut down"), @tr("Lock the screen"), @tr("Play a sound"), @tr("Run a command")];
                     current-index <=> root.q-after;
                 }
-                if root.q-after == 7: LineEdit { text <=> root.q-command; placeholder-text: "Command"; }
+                if root.q-after == 7: LineEdit { text <=> root.q-command; placeholder-text: @tr("Command"); }
             }
         }
         if root.q-next != "": Text { text: root.q-next; color: Theme.text-3; font-size: Theme.text-sm; wrap: word-wrap; }
         HorizontalLayout {
             alignment: LayoutAlignment.end;
             spacing: 8px;
-            PButton { text: "Cancel"; clicked => { root.dialog = ""; } }
-            PButton { text: "Save"; primary: true; active: root.q-name != ""; clicked => { root.dialog-ok(); } }
+            PButton { text: @tr("Cancel"); clicked => { root.dialog = ""; } }
+            PButton { text: @tr("Save"); primary: true; active: root.q-name != ""; clicked => { root.dialog-ok(); } }
         }
     }
 
     if root.dialog == "batch": Modal {
-        title: "Batch download";
+        title: @tr("Batch download");
         card-width: 620px;
         dismiss => { root.dialog = ""; }
         Text {
-            text: "Paste links (one per line), or one address with a numbered part in brackets, like https://example.com/photos/img[001-120].jpg or …/part[a-f].zip.";
+            text: @tr("Paste links (one per line), or one address with a numbered part in brackets, like https://example.com/photos/img[001-120].jpg or …/part[a-f].zip.");
             color: Theme.text-2;
             wrap: word-wrap;
         }
@@ -1104,20 +1109,20 @@ export component MainWindow inherits Window {
         HorizontalLayout {
             alignment: LayoutAlignment.end;
             spacing: 8px;
-            PButton { text: "Cancel"; clicked => { root.dialog = ""; } }
-            PButton { text: "Next"; primary: true; active: root.batch-text != ""; clicked => { root.dialog = ""; root.batch-from-text(root.batch-text); } }
+            PButton { text: @tr("Cancel"); clicked => { root.dialog = ""; } }
+            PButton { text: @tr("Next"); primary: true; active: root.batch-text != ""; clicked => { root.dialog = ""; root.batch-from-text(root.batch-text); } }
         }
     }
 
     if root.dialog == "post-action": Modal {
-        title: "Queue finished";
+        title: @tr("Queue finished");
         dismiss => {}
         Text { text: root.d-text; color: Theme.text-2; wrap: word-wrap; }
         HorizontalLayout {
             alignment: LayoutAlignment.end;
             spacing: 8px;
-            PButton { text: "OK"; clicked => { root.dialog = ""; } }
-            PButton { text: "Don't do it"; primary: true; clicked => { root.dialog = ""; root.cancel-post-action(); } }
+            PButton { text: @tr("OK"); clicked => { root.dialog = ""; } }
+            PButton { text: @tr("Don't do it"); primary: true; clicked => { root.dialog = ""; root.cancel-post-action(); } }
         }
     }
 }

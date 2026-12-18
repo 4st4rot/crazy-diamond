@@ -7,6 +7,8 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
 
+use crate::i18n;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Zip,
@@ -102,8 +104,12 @@ fn untar(reader: impl Read, dir: &Path) -> Result<()> {
 
 /// Unpack `archive` and return the folder (or, for a single compressed file, the file) made.
 pub fn extract(archive: &Path, into_folder: bool) -> Result<PathBuf> {
-    let name = archive.file_name().and_then(|n| n.to_str()).ok_or_else(|| anyhow!("no file name"))?;
-    let (kind, stem) = kind_of(name).ok_or_else(|| anyhow!("{name} is not an archive Crazy Diamond can open"))?;
+    let name = archive
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| anyhow!("{}", i18n::t("no file name")))?;
+    let (kind, stem) = kind_of(name)
+        .ok_or_else(|| anyhow!("{}", i18n::t_with("{name} is not an archive Crazy Diamond can open", &[("name", name.to_string())])))?;
     let parent = archive.parent().unwrap_or(Path::new("."));
     let single = matches!(kind, Kind::Gz | Kind::Xz | Kind::Zst | Kind::Bz2);
     if single {
@@ -175,7 +181,7 @@ fn unpack(kind: Kind, archive: &Path, dir: &Path) -> Result<()> {
             }
         }
         Kind::Iso => iso::extract(archive, dir)?,
-        _ => bail!("not a folder archive"),
+        _ => bail!("{}", i18n::t("not a folder archive")),
     }
     Ok(())
 }
@@ -206,24 +212,37 @@ pub fn on_completed(item: &prism_core::model::DownloadItem) {
     run(item.path(), d.extract_to_folder, d.delete_after_extract);
 }
 
+/// The line the toast shows when an archive was unpacked.
+pub(crate) fn done_text(name: &str, dir: &Path) -> String {
+    let dir = dir.display().to_string();
+    i18n::t_with("Extracted {name} to {dir}", &[("name", name.to_string()), ("dir", dir)])
+}
+
+/// The line the toast shows when unpacking failed: the wrapper is translated, the problem in it
+/// already came out of `extract` and is passed as one pre-rendered string.
+pub(crate) fn failed_text(name: &str, problem: &str) -> String {
+    i18n::t_with("Could not extract {name}: {e}", &[("name", name.to_string()), ("e", problem.to_string())])
+}
+
 /// Unpack in the background, then report.
 pub fn run(path: PathBuf, into_folder: bool, delete_after: bool) {
     let a = crate::app::app();
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    a.main.set_message(format!("Extracting {name}…").into());
+    let started = i18n::t_with("Extracting {name}…", &[("name", name.clone())]);
+    a.main.set_message(started.into());
     a.rt.spawn_blocking(move || {
         let msg = match extract(&path, into_folder) {
             Ok(out) => {
                 if delete_after && let Err(e) = trash::delete(&path) {
                     tracing::warn!("could not trash {}: {e}", path.display());
                 }
-                format!("Extracted {name} to {}", out.display())
+                done_text(&name, &out)
             }
-            Err(e) => format!("Could not extract {name}: {e:#}"),
+            Err(e) => failed_text(&name, &format!("{e:#}")),
         };
         let _ = slint::invoke_from_event_loop(move || {
             crate::app::app().main.set_message(msg.clone().into());
-            crate::app::notify("Extraction", &msg);
+            crate::app::notify(&i18n::t("Extraction"), &msg);
         });
     });
 }
@@ -235,6 +254,8 @@ mod iso {
     use std::path::Path;
 
     use anyhow::{Result, bail};
+
+    use crate::i18n;
 
     const SECTOR: u64 = 2048;
 
@@ -263,7 +284,7 @@ mod iso {
         for n in 16..64 {
             let d = iso.sector(n, 2048)?;
             if &d[1..6] != b"CD001" {
-                bail!("not an ISO 9660 image (UDF-only discs are not supported)");
+                bail!("{}", i18n::t("not an ISO 9660 image (UDF-only discs are not supported)"));
             }
             let rec = &d[156..190];
             match d[0] {
@@ -276,7 +297,7 @@ mod iso {
                 _ => {}
             }
         }
-        let Some((lba, len)) = root else { bail!("no volume descriptor") };
+        let Some((lba, len)) = root else { bail!("{}", i18n::t("no volume descriptor")) };
         walk(&mut iso, lba, len, dir, "", 0)
     }
 
@@ -389,6 +410,47 @@ mod tests {
         std::fs::write(d.join("note.txt.gz"), gz.finish().unwrap()).unwrap();
         let out = extract(&d.join("note.txt.gz"), true).unwrap();
         assert_eq!(std::fs::read(out).unwrap(), b"plain");
+    }
+
+    #[test]
+    fn toast_lines_and_our_own_problems_translate() {
+        let _guard = i18n::test_lock();
+        let d = tmp("errors");
+        i18n::apply("ru");
+        assert_eq!(done_text("a.zip", Path::new("/home/jam/a")), "Распаковано: a.zip в /home/jam/a");
+        assert_eq!(
+            failed_text("disc.iso", "not an archive"),
+            "Не удалось распаковать disc.iso: not an archive",
+            "the problem is data, the wrapper is translated"
+        );
+        assert_eq!(i18n::t("Extraction"), "Распаковка", "the notification title");
+        // The five messages `extract` writes itself, in the order they can be reached.
+        assert_eq!(
+            format!("{:#}", extract(&d.join("movie.mp4"), true).unwrap_err()),
+            "movie.mp4 — не архив, который Crazy Diamond умеет открывать"
+        );
+        // Nothing at sector 16: an ISO is opened, found not to be one, and refused.
+        std::fs::write(d.join("disc.iso"), vec![0u8; 17 * 2048]).unwrap();
+        assert_eq!(
+            format!("{:#}", extract(&d.join("disc.iso"), true).unwrap_err()),
+            "это не образ ISO 9660 (диски только с UDF не поддерживаются)"
+        );
+        assert_eq!(i18n::t("no file name"), "у файла нет имени");
+        assert_eq!(i18n::t("not a folder archive"), "этот формат нельзя распаковать в папку");
+        assert_eq!(i18n::t("no volume descriptor"), "в образе нет описания тома");
+        i18n::apply("en");
+        // English stays byte-identical to the literals the code used to carry.
+        assert_eq!(done_text("a.zip", Path::new("/home/jam/a")), "Extracted a.zip to /home/jam/a");
+        assert_eq!(failed_text("disc.iso", "not an archive"), "Could not extract disc.iso: not an archive");
+        assert_eq!(i18n::t("Extraction"), "Extraction");
+        assert_eq!(
+            format!("{:#}", extract(&d.join("movie.mp4"), true).unwrap_err()),
+            "movie.mp4 is not an archive Crazy Diamond can open"
+        );
+        assert_eq!(
+            format!("{:#}", extract(&d.join("disc.iso"), true).unwrap_err()),
+            "not an ISO 9660 image (UDF-only discs are not supported)"
+        );
     }
 
     #[test]

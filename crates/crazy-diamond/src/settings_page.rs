@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use slint::{Model, ModelRc, SharedString, VecModel};
 
 use crate::app::{app, pick_folder};
+use crate::i18n;
 use crate::{MainWindow, SettingField};
 
 #[derive(Clone, Copy)]
@@ -63,6 +64,12 @@ pub const SECTION_NAMES: &[&str] = &[
 static SECTIONS: &[&[Def]] = &[
     // General
     &[
+        d(
+            "general.language",
+            "Language",
+            "Crazy Diamond follows the system's language unless you pick one here.",
+            Choice(&[("", "System default"), ("en", "English"), ("ru", "Русский")]),
+        ),
         d("general.launchAtStartup", "Start with the computer", "Crazy Diamond starts in the tray when you log in.", Bool),
         d("general.startMinimized", "Start minimized", "Open in the tray without showing the window.", Bool),
         d("general.closeToTray", "Keep running in the tray when the window closes", "", Bool),
@@ -228,8 +235,8 @@ fn field(def: &Def, settings: &Value) -> SettingField {
     let v = lookup(settings, def.path).cloned().unwrap_or(Value::Null);
     let mut f = SettingField {
         kind: 0,
-        label: def.label.into(),
-        help: def.help.into(),
+        label: i18n::t(def.label).into(),
+        help: if def.help.is_empty() { SharedString::new() } else { i18n::t(def.help).into() },
         b: false,
         i: 0,
         min: 0,
@@ -261,7 +268,8 @@ fn field(def: &Def, settings: &Value) -> SettingField {
         }
         Choice(choices) => {
             f.kind = 4;
-            let labels: Vec<SharedString> = choices.iter().map(|(_, l)| (*l).into()).collect();
+            // Only the shown label is translated; the stored value strings stay as they are.
+            let labels: Vec<SharedString> = choices.iter().map(|(_, l)| i18n::t(l).into()).collect();
             f.choices = ModelRc::new(VecModel::from(labels));
             let current = match &v {
                 Value::String(s) => s.clone(),
@@ -284,12 +292,32 @@ fn field(def: &Def, settings: &Value) -> SettingField {
     f
 }
 
+/// The section labels, in the current language, in [`SECTION_NAMES`] order.
+fn section_labels() -> Vec<SharedString> {
+    SECTION_NAMES.iter().map(|s| i18n::t(s).into()).collect()
+}
+
+/// The position of `name` in [`SECTION_NAMES`], or -1 when there is no such section. A pure lookup:
+/// never translate the name, and never key UI logic off translated text.
+pub fn section_index(name: &str) -> i32 {
+    SECTION_NAMES.iter().position(|s| *s == name).map_or(-1, |n| n as i32)
+}
+
 /// Show a section (index into [`SECTION_NAMES`]).
 pub fn show_section(n: usize) {
     let a = app();
     let settings = serde_json::to_value(a.core.settings()).unwrap_or_default();
     let rows: Vec<SettingField> = SECTIONS[n.min(SECTIONS.len() - 1)].iter().map(|d| field(d, &settings)).collect();
     a.settings_page.model.set_vec(rows);
+}
+
+/// The language changed: re-label the section list and the section on show, since [`refresh`]
+/// only copies values and cannot reach the labels, help texts and choice labels.
+pub fn relabel() {
+    let a = app();
+    let n = a.main.get_settings_section() as usize;
+    a.main.set_settings_sections(ModelRc::new(VecModel::from(section_labels())));
+    show_section(n);
 }
 
 /// Settings changed (here or elsewhere): refresh the shown fields that differ, so a field being
@@ -317,7 +345,7 @@ fn def(index: i32) -> Option<&'static Def> {
 fn save(path: &str, value: Value) {
     let a = app();
     if let Err(e) = a.core.update_settings(&patch(path, value.clone())) {
-        a.main.set_message(format!("Could not save the setting: {e:#}").into());
+        a.main.set_message(i18n::t_with("Could not save the setting: {e}", &[("e", format!("{e:#}"))]).into());
         return;
     }
     if path == "general.launchAtStartup" {
@@ -326,10 +354,10 @@ fn save(path: &str, value: Value) {
 }
 
 pub fn wire(main: &MainWindow) {
-    main.set_settings_sections(ModelRc::new(VecModel::from(
-        SECTION_NAMES.iter().map(|s| SharedString::from(*s)).collect::<Vec<_>>(),
-    )));
+    main.set_settings_sections(ModelRc::new(VecModel::from(section_labels())));
     main.set_settings_fields(ModelRc::from(app().settings_page.model.clone()));
+    // The index never changes with the language, so it is set once here and not in `relabel`.
+    main.set_settings_browser_section(section_index("Browser"));
     main.on_settings_show(|n| show_section(n as usize));
     main.on_setting_bool(|i, b| {
         if let Some(d) = def(i) {
@@ -384,7 +412,136 @@ pub fn wire(main: &MainWindow) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
+
+    /// The General section offers the language as a choice, system default first.
+    #[test]
+    fn language_setting_is_offered() {
+        let def = SECTIONS[0].iter().find(|d| d.path == "general.language").expect("language setting");
+        let Choice(choices) = def.kind else { panic!("language must be a choice") };
+        let codes: Vec<&str> = choices.iter().map(|(c, _)| *c).collect();
+        assert_eq!(codes, ["", "en", "ru"]);
+        let labels: Vec<&str> = choices.iter().map(|(_, l)| *l).collect();
+        assert_eq!(labels, ["System default", "English", "Русский"]);
+        // The list is written out for the translation check below; it must stay the runtime's.
+        assert_eq!(choices, crate::i18n::LANGUAGES);
+    }
+
+    /// The browser-status line keys off the section index, not the (translated) label.
+    #[test]
+    fn browser_section_index_is_language_independent() {
+        let _guard = crate::i18n::test_lock();
+        let index = section_index("Browser");
+        assert!(index >= 0, "Browser must be a settings section");
+        assert_eq!(SECTION_NAMES[index as usize], "Browser");
+        assert_eq!(section_index("No such section"), -1);
+        crate::i18n::apply("ru");
+        assert_eq!(section_index("Browser"), index);
+        crate::i18n::apply("en");
+        assert_eq!(section_index("Browser"), index);
+    }
+
+    /// Every heading owns the fields filed under it. A section moved, duplicated, or a field put
+    /// under the wrong heading would show the fields — and the browser-status line, which keys off
+    /// `section_index("Browser")` — in the wrong card, so it must fail here.
+    #[test]
+    fn sections_agree_with_section_names() {
+        let _guard = crate::i18n::test_lock();
+        // The leading path segment (or action name) each heading owns.
+        let owned: &[(&str, &[&str])] = &[
+            ("General", &["general", "appearance"]),
+            ("Downloads", &["downloads"]),
+            ("Connection", &["connection"]),
+            ("Proxy", &["proxy"]),
+            ("Browser", &["capture", "connect-browsers"]),
+            ("Clipboard", &["clipboard"]),
+            ("Sounds", &["sounds", "test-sound"]),
+            ("Video", &["video", "update-ytdlp"]),
+            ("Grabber", &["grabber"]),
+            ("Antivirus", &["antivirus"]),
+            ("Hugging Face", &["huggingFace"]),
+            ("Automation", &["automation"]),
+            ("Backup", &["export-settings", "import-settings", "export-list", "import-list"]),
+        ];
+        assert_eq!(SECTIONS.len(), SECTION_NAMES.len(), "one slice per heading");
+        assert_eq!(owned.len(), SECTION_NAMES.len(), "one table row per heading");
+        for (i, name) in SECTION_NAMES.iter().enumerate() {
+            let Some((_, prefixes)) = owned.iter().find(|(n, _)| n == name) else {
+                panic!("no table row for section {name}")
+            };
+            assert!(!SECTIONS[i].is_empty(), "section {name} has no fields");
+            for d in SECTIONS[i] {
+                let head = d.path.split('.').next().unwrap_or_default();
+                assert!(prefixes.contains(&head), "section {name} holds {} from another section", d.path);
+            }
+        }
+        // The status line is drawn in the card at `section_index("Browser")`: that card must be
+        // the capture fields, not a heading that merely sits at the same place.
+        let browser = section_index("Browser");
+        assert!(browser >= 0, "Browser must be a settings section");
+        assert_eq!(SECTION_NAMES[browser as usize], "Browser");
+        assert!(
+            SECTIONS[browser as usize].iter().all(|d| d.path.starts_with("capture.") || d.path == "connect-browsers"),
+            "the Browser card holds non-browser fields"
+        );
+        crate::i18n::apply("en");
+    }
+
+    /// Labels, help texts and choice labels are translated; the stored values are not.
+    #[test]
+    fn settings_labels_follow_current_language() {
+        let _guard = crate::i18n::test_lock();
+        let def = SECTIONS[0].iter().find(|d| d.path == "general.language").expect("language setting");
+        let settings = serde_json::to_value(Settings::default()).unwrap();
+        crate::i18n::apply("ru");
+        let f = field(def, &settings);
+        assert_eq!(f.label.as_str(), "Язык");
+        assert_eq!(f.choices.row_data(0).unwrap().as_str(), "Системный язык");
+        crate::i18n::apply("en");
+        let f = field(def, &settings);
+        assert_eq!(f.label.as_str(), "Language");
+        assert_eq!(f.choices.row_data(0).unwrap().as_str(), "System default");
+    }
+
+    /// The gate test in `i18n` cannot see labels passed as variables, so every visible string of
+    /// the page is checked against the Russian catalog here: without this the page would silently
+    /// half-translate.
+    #[test]
+    fn every_visible_settings_string_is_translated() {
+        let ru: HashMap<String, serde_json::Value> =
+            serde_json::from_str(include_str!("../translations/ru.json")).expect("parse ru.json");
+        let mut missing = Vec::new();
+        let mut check = |text: &str| {
+            match ru.get(text) {
+                Some(serde_json::Value::String(s)) if !s.is_empty() => {}
+                Some(_) => missing.push(format!("{text:?} is not a static non-empty string")),
+                None => missing.push(format!("{text:?} is missing from ru.json")),
+            }
+        };
+        for name in SECTION_NAMES {
+            check(name);
+        }
+        // A shared choice table is not a literal inside its `d(...)` call.
+        for (_, label) in ON_OFF_ALL {
+            check(label);
+        }
+        for section in SECTIONS {
+            for d in section.iter() {
+                check(d.label);
+                if !d.help.is_empty() {
+                    check(d.help);
+                }
+                if let Choice(choices) = d.kind {
+                    for (_, label) in choices {
+                        check(label);
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "untranslated settings strings:\n{}", missing.join("\n"));
+    }
 
     /// Every path names a real setting, and every choice list holds the current default.
     #[test]

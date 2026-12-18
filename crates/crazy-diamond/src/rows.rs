@@ -8,6 +8,7 @@ use std::rc::Rc;
 use prism_core::model::{Category, DownloadItem, Progress, Queue, Status};
 use slint::{Model, SharedString, VecModel};
 
+use crate::i18n;
 use crate::{Row, SideItem};
 
 pub struct List {
@@ -23,6 +24,9 @@ pub struct List {
     index: RefCell<HashMap<String, usize>>,
     /// id -> last reported speed, for the total in the status bar.
     speeds: RefCell<HashMap<String, u64>>,
+    /// id -> the raw status and detail of the last progress tick, so a language change can
+    /// re-render an active row's status without waiting for the next tick.
+    live: RefCell<HashMap<String, (Status, Option<String>)>>,
     view: RefCell<String>,
     search: RefCell<String>,
     selected: RefCell<HashSet<String>>,
@@ -43,6 +47,7 @@ impl List {
             order: RefCell::default(),
             index: RefCell::default(),
             speeds: RefCell::default(),
+            live: RefCell::default(),
             view: RefCell::new("all".into()),
             search: RefCell::default(),
             selected: RefCell::default(),
@@ -62,6 +67,7 @@ impl List {
             let mut rows = self.rows.borrow_mut();
             map.clear();
             rows.clear();
+            self.live.borrow_mut().clear();
             for i in items {
                 rows.insert(i.id.clone(), self.item_row(i));
                 map.insert(i.id.clone(), i.clone());
@@ -90,6 +96,39 @@ impl List {
         self.rebuild();
     }
 
+    /// The language changed: re-derive the text of every row and of the sidebar from the items
+    /// kept here, then rebuild. The view, the search text and the selection stay as they are.
+    /// Every live number and text of a running row survives until its next progress tick replaces
+    /// them, so a language change moves nothing but the words.
+    pub fn relocalize(&self) {
+        {
+            let items = self.items.borrow();
+            let live = self.live.borrow();
+            let mut rows = self.rows.borrow_mut();
+            for (id, item) in items.iter() {
+                let mut row = self.item_row(item);
+                if item.status.is_active() {
+                    if let Some(prev) = rows.get(id) {
+                        // The stored item only knows its last saved byte count: the bar, the size
+                        // text and the detail line come from the last progress tick.
+                        row.progress = prev.progress;
+                        row.size = prev.size.clone();
+                        row.speed = prev.speed.clone();
+                        row.eta = prev.eta.clone();
+                    }
+                    if let Some((status, detail)) = live.get(id) {
+                        // `detail` is the engine's own text (for example "Fetching metadata") and
+                        // stays as it is; a bare status is re-derived in the new language.
+                        row.status =
+                            detail.clone().unwrap_or_else(|| status_text(*status)).into();
+                    }
+                }
+                rows.insert(id.clone(), row);
+            }
+        }
+        self.rebuild();
+    }
+
     pub fn categories(&self) -> Vec<Category> {
         self.categories.borrow().clone()
     }
@@ -101,6 +140,16 @@ impl List {
     pub fn upsert(&self, item: &DownloadItem) {
         if !matches!(item.status, Status::Downloading | Status::Connecting | Status::Retrying) {
             self.speeds.borrow_mut().remove(&item.id);
+            self.live.borrow_mut().remove(&item.id);
+        } else {
+            let stale = self
+                .live
+                .borrow()
+                .get(&item.id)
+                .is_some_and(|(status, _)| *status != item.status);
+            if stale {
+                self.live.borrow_mut().remove(&item.id);
+            }
         }
         let old = self.items.borrow_mut().insert(item.id.clone(), item.clone());
         let mut row = self.item_row(item);
@@ -129,6 +178,7 @@ impl List {
 
     pub fn remove(&self, id: &str) {
         self.speeds.borrow_mut().remove(id);
+        self.live.borrow_mut().remove(id);
         self.items.borrow_mut().remove(id);
         self.rows.borrow_mut().remove(id);
         self.selected.borrow_mut().remove(id);
@@ -151,12 +201,13 @@ impl List {
             self.speeds.borrow_mut().remove(&p.id);
         }
         let Some(mut row) = self.rows.borrow().get(&p.id).cloned() else { return };
+        self.live.borrow_mut().insert(p.id.clone(), (p.status, p.detail.clone()));
         let size = p.size;
         row.progress = p.fraction.map(|f| f as f32).unwrap_or_else(|| fraction(p.downloaded, size));
         row.size = size_text(p.downloaded, size).into();
         row.speed = if p.speed > 0 { format!("{}/s", bytes(p.speed)).into() } else { SharedString::new() };
         row.eta = p.eta_secs.map(eta).unwrap_or_default().into();
-        row.status = p.detail.clone().unwrap_or_else(|| status_text(p.status).into()).into();
+        row.status = p.detail.clone().unwrap_or_else(|| status_text(p.status)).into();
         (row.can_start, row.can_pause) = actions(p.status);
         row.tone = tone(p.status);
         self.rows.borrow_mut().insert(p.id.clone(), row.clone());
@@ -319,7 +370,7 @@ impl List {
         let live: Vec<&DownloadItem> = items.values().filter(|i| !i.trashed).collect();
         let finished = live.iter().filter(|i| i.status == Status::Completed).count();
         let trash = items.len() - live.len();
-        let side = |key: &str, label: &str, count: usize| SideItem {
+        let side = |key: &str, label: String, count: usize| SideItem {
             key: key.into(),
             label: label.into(),
             count: count as i32,
@@ -328,10 +379,10 @@ impl List {
             icon: status_icon(key).into(),
         };
         let status = vec![
-            side("all", "All downloads", live.len()),
-            side("unfinished", "Unfinished", live.len() - finished),
-            side("finished", "Finished", finished),
-            side("trash", "Trash", trash),
+            side("all", i18n::t("All downloads"), live.len()),
+            side("unfinished", i18n::t("Unfinished"), live.len() - finished),
+            side("finished", i18n::t("Finished"), finished),
+            side("trash", i18n::t("Trash"), trash),
         ];
         set_if_changed(&self.side_status, status);
 
@@ -341,7 +392,7 @@ impl List {
             .iter()
             .map(|c| SideItem {
                 key: format!("cat:{}", c.id).into(),
-                label: c.name.as_str().into(),
+                label: category_display_name(c).into(),
                 count: live.iter().filter(|i| i.category == c.id).count() as i32,
                 running: false,
                 builtin: c.builtin,
@@ -356,7 +407,7 @@ impl List {
             .iter()
             .map(|q| SideItem {
                 key: format!("queue:{}", q.id).into(),
-                label: q.name.as_str().into(),
+                label: queue_display_name(q).into(),
                 count: live
                     .iter()
                     .filter(|i| i.queue_id.as_deref() == Some(q.id.as_str()) && i.status != Status::Completed)
@@ -370,7 +421,7 @@ impl List {
     }
 
     fn category_name(&self, id: &str) -> String {
-        self.categories.borrow().iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default()
+        self.categories.borrow().iter().find(|c| c.id == id).map(category_display_name).unwrap_or_default()
     }
 
     fn item_row(&self, item: &DownloadItem) -> Row {
@@ -379,7 +430,7 @@ impl List {
             id: item.id.as_str().into(),
             name: item.file_name.as_str().into(),
             status: match (&item.status, &item.error) {
-                (Status::Failed, Some(e)) => format!("Failed: {e}").into(),
+                (Status::Failed, Some(e)) => i18n::t_with("Failed: {e}", &[("e", e.clone())]).into(),
                 (s, _) => status_text(*s).into(),
             },
             progress: if item.status == Status::Completed { 1.0 } else { fraction(item.downloaded, item.size) },
@@ -451,17 +502,50 @@ pub fn actions(s: Status) -> (bool, bool) {
     }
 }
 
-pub fn status_text(s: Status) -> &'static str {
+pub fn status_text(s: Status) -> String {
     match s {
-        Status::Idle => "Stopped",
-        Status::Queued => "Queued",
-        Status::Connecting => "Connecting",
-        Status::Downloading => "Downloading",
-        Status::Retrying => "Retrying",
-        Status::Paused => "Paused",
-        Status::Processing => "Processing",
-        Status::Completed => "Complete",
-        Status::Failed => "Failed",
+        Status::Idle => i18n::t("Stopped"),
+        Status::Queued => i18n::t("Queued"),
+        Status::Connecting => i18n::t("Connecting"),
+        Status::Downloading => i18n::t("Downloading"),
+        Status::Retrying => i18n::t("Retrying"),
+        Status::Paused => i18n::t("Paused"),
+        Status::Processing => i18n::t("Processing"),
+        Status::Completed => i18n::t("Complete"),
+        Status::Failed => i18n::t("Failed"),
+    }
+}
+
+/// A category's name as the sidebar and the rows show it. A built-in category is translated only
+/// while it still carries the canonical name (the id and the stored name have to agree); once the
+/// user renames it, or when this version does not know the id, the stored name is shown as it is.
+/// An empty name stays empty: it is never used as a translation key.
+pub fn category_display_name(c: &Category) -> String {
+    if !c.builtin {
+        return c.name.clone();
+    }
+    match (c.id.as_str(), c.name.as_str()) {
+        ("video", "Video") => i18n::t("Video"),
+        ("music", "Music") => i18n::t("Music"),
+        ("documents", "Documents") => i18n::t("Documents"),
+        ("programs", "Programs") => i18n::t("Programs"),
+        ("compressed", "Compressed") => i18n::t("Compressed"),
+        ("images", "Images") => i18n::t("Images"),
+        ("other", "Other") => i18n::t("Other"),
+        _ => c.name.clone(),
+    }
+}
+
+/// A queue's name as the sidebar and the Queues page show it: the built-in one is translated only
+/// while it still carries the canonical name; a queue the user renamed, or one under an id this
+/// version does not know, is shown as stored.
+pub fn queue_display_name(q: &Queue) -> String {
+    if !q.builtin {
+        return q.name.clone();
+    }
+    match (q.id.as_str(), q.name.as_str()) {
+        ("main", "Main queue") => i18n::t("Main queue"),
+        _ => q.name.clone(),
     }
 }
 
@@ -512,5 +596,201 @@ mod tests {
         assert_eq!(size_text(5, Some(10)), "5 B / 10 B");
         assert_eq!(fraction(5, Some(10)), 0.5);
         assert_eq!(host("https://example.com/a.zip"), "example.com");
+    }
+
+    /// A built-in name is translated only while it is still the canonical one: a rename is the
+    /// user's and shows as stored, and a stored name is never used as a translation key.
+    #[test]
+    fn builtin_names_translate_only_until_renamed() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        let video = Category {
+            id: "video".into(),
+            name: "Video".into(),
+            icon: "cat-video".into(),
+            builtin: true,
+            ..Category::default()
+        };
+        let main = Queue { id: "main".into(), name: "Main queue".into(), builtin: true, ..Queue::default() };
+        // 1. The canonical built-ins are translated.
+        assert_eq!(category_display_name(&video), "Видео");
+        assert_eq!(queue_display_name(&main), "Основная очередь");
+        // 2. A renamed built-in shows the name the user gave it, under the same id.
+        let renamed = Category { name: "Movies".into(), ..video.clone() };
+        assert_eq!(category_display_name(&renamed), "Movies");
+        let renamed_queue = Queue { name: "Night".into(), ..main.clone() };
+        assert_eq!(queue_display_name(&renamed_queue), "Night");
+        // 3. An id this version does not know shows the stored name, not a translation key.
+        let future = Category { id: "future".into(), ..video.clone() };
+        assert_eq!(category_display_name(&future), "Video");
+        let future_queue = Queue { id: "future".into(), ..main.clone() };
+        assert_eq!(queue_display_name(&future_queue), "Main queue");
+        // 4. A user item is never translated, even under the canonical name.
+        let custom = Category { id: "x".into(), builtin: false, ..video.clone() };
+        assert_eq!(category_display_name(&custom), "Video");
+        let custom_queue = Queue { id: "u".into(), builtin: false, ..main.clone() };
+        assert_eq!(queue_display_name(&custom_queue), "Main queue");
+        // An empty stored name stays empty; it is never passed to `t`.
+        let unnamed = Category { name: String::new(), ..video.clone() };
+        assert_eq!(category_display_name(&unnamed), "");
+
+        crate::i18n::apply("en");
+        assert_eq!(category_display_name(&video), "Video");
+        assert_eq!(queue_display_name(&main), "Main queue");
+        assert_eq!(category_display_name(&renamed), "Movies");
+    }
+
+    /// A language change re-derives every shown string from the items kept in the list: the rows,
+    /// the sidebar labels, and nothing else — the live values of a running row stay put, and the
+    /// view, the search and the selection survive.
+    #[test]
+    fn relocalize_refreshes_rows_and_the_sidebar_in_place() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("en");
+        let list = List::new();
+        let category = Category {
+            id: "video".into(),
+            name: "Video".into(),
+            icon: "cat-video".into(),
+            builtin: true,
+            ..Category::default()
+        };
+        let queue = Queue { id: "main".into(), name: "Main queue".into(), builtin: true, ..Queue::default() };
+        list.set_categories(&[category]);
+        list.set_queues(&[queue]);
+        let running = DownloadItem {
+            id: "a".into(),
+            url: "https://example.com/a.mp4".into(),
+            file_name: "a.mp4".into(),
+            category: "video".into(),
+            queue_id: Some("main".into()),
+            status: Status::Downloading,
+            added_at: 20,
+            ..DownloadItem::default()
+        };
+        let finished = DownloadItem {
+            id: "b".into(),
+            url: "https://example.com/aa.mp4".into(),
+            file_name: "aa.mp4".into(),
+            category: "video".into(),
+            queue_id: Some("main".into()),
+            status: Status::Completed,
+            added_at: 10,
+            ..DownloadItem::default()
+        };
+        // In the view, but not in the search.
+        let other = DownloadItem {
+            id: "c".into(),
+            url: "https://example.com/song.mp3".into(),
+            file_name: "song.mp3".into(),
+            category: "video".into(),
+            status: Status::Completed,
+            added_at: 5,
+            ..DownloadItem::default()
+        };
+        list.reset(&[running, finished, other]);
+        // A live tick, as the core sends them while a download runs.
+        list.progress(&Progress {
+            id: "a".into(),
+            status: Status::Downloading,
+            downloaded: 1024,
+            size: Some(4096),
+            speed: 2048,
+            eta_secs: Some(30),
+            ..Progress::default()
+        });
+        list.set_view("cat:video");
+        list.click("a", false, false);
+        list.set_search("a.mp4");
+        assert_eq!(list.model().row_count(), 2, "the search hides the third item");
+        assert_eq!(list.model().row_data(0).unwrap().status.as_str(), "Downloading");
+        assert_eq!(list.model().row_data(0).unwrap().category.as_str(), "Video");
+
+        crate::i18n::apply("ru");
+        list.relocalize();
+        assert_eq!(list.model().row_count(), 2, "relocalize must not duplicate rows or drop the search");
+        assert_eq!(list.view(), "cat:video", "the view survives the language change");
+        assert_eq!(list.selection(), ["a"], "the selection survives the language change");
+        let row = list.model().row_data(0).unwrap();
+        assert_eq!(row.name.as_str(), "a.mp4");
+        assert_eq!(row.category.as_str(), "Видео");
+        assert_eq!(row.progress, 0.25, "a running row keeps its live progress");
+        assert_eq!(row.size.as_str(), "1.0 KB / 4.0 KB", "a running row keeps its live size text");
+        assert_eq!(row.speed.as_str(), "2.0 KB/s", "a running row keeps its live speed");
+        assert_eq!(row.eta.as_str(), "30s", "a running row keeps its live ETA");
+        assert_eq!(row.status.as_str(), "Скачивание", "a running row's bare status is translated");
+        assert!(row.selected, "the selection survives the language change");
+        // A row that is not running is re-derived from its item, status label included.
+        assert_eq!(list.model().row_data(1).unwrap().status.as_str(), "Готово");
+        assert_eq!(list.side_status.row_data(0).unwrap().label.as_str(), "Все скачивания");
+        assert_eq!(list.side_status.row_data(3).unwrap().label.as_str(), "Корзина");
+        assert_eq!(list.side_categories.row_data(0).unwrap().label.as_str(), "Видео");
+        assert_eq!(list.side_queues.row_data(0).unwrap().label.as_str(), "Основная очередь");
+
+        // Back to English: the same rows, in English again.
+        crate::i18n::apply("en");
+        list.relocalize();
+        assert_eq!(list.model().row_count(), 2);
+        assert_eq!(list.model().row_data(0).unwrap().category.as_str(), "Video");
+        assert_eq!(list.model().row_data(1).unwrap().status.as_str(), "Complete");
+        assert_eq!(list.side_status.row_data(0).unwrap().label.as_str(), "All downloads");
+        assert_eq!(list.side_categories.row_data(0).unwrap().label.as_str(), "Video");
+        assert_eq!(list.side_queues.row_data(0).unwrap().label.as_str(), "Main queue");
+    }
+
+    /// An active row re-rendered after a language change uses the raw status of its last tick, not
+    /// the old rendered string; an engine detail of that tick survives as it is.
+    #[test]
+    fn active_row_relocalizes_status_and_keeps_raw_detail() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        let list = List::new();
+        let running = DownloadItem {
+            id: "a".into(),
+            url: "https://example.com/a.mp4".into(),
+            file_name: "a.mp4".into(),
+            status: Status::Downloading,
+            ..DownloadItem::default()
+        };
+        list.reset(&[running]);
+        list.progress(&Progress {
+            id: "a".into(),
+            status: Status::Downloading,
+            detail: None,
+            ..Progress::default()
+        });
+        list.relocalize();
+        assert_eq!(list.model().row_data(0).unwrap().status.as_str(), "Скачивание");
+
+        crate::i18n::apply("en");
+        list.relocalize();
+        assert_eq!(list.model().row_data(0).unwrap().status.as_str(), "Downloading");
+
+        list.progress(&Progress {
+            id: "a".into(),
+            status: Status::Downloading,
+            detail: Some("Fetching metadata".into()),
+            ..Progress::default()
+        });
+        crate::i18n::apply("ru");
+        list.relocalize();
+        assert_eq!(
+            list.model().row_data(0).unwrap().status.as_str(),
+            "Fetching metadata",
+            "the engine's detail is data and stays as it is"
+        );
+        crate::i18n::apply("en");
+    }
+
+    /// The status labels follow the language.
+    #[test]
+    fn status_labels_follow_current_language() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert_eq!(status_text(Status::Downloading), "Скачивание");
+        assert_eq!(status_text(Status::Completed), "Готово");
+        crate::i18n::apply("en");
+        assert_eq!(status_text(Status::Downloading), "Downloading");
+        assert_eq!(status_text(Status::Completed), "Complete");
     }
 }

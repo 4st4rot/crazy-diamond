@@ -8,6 +8,7 @@ use prism_core::manager::Core;
 use prism_native_host::registration::{self, Browser, Locations, RegisterOptions};
 
 use crate::app::app;
+use crate::i18n;
 
 /// `prism-native-host`, shipped next to our binary.
 const HOST: &str = if cfg!(windows) { "prism-native-host.exe" } else { "prism-native-host" };
@@ -40,15 +41,34 @@ pub fn already_running(background: bool) -> bool {
 pub fn connect() {
     let host = host_path();
     let msg = if !host.exists() {
-        format!("prism-native-host was not found next to Crazy Diamond ({}).", host.display())
+        let path = host.display().to_string();
+        i18n::t_with("prism-native-host was not found next to Crazy Diamond ({path}).", &[("path", path)])
     } else {
         match registration::register(&RegisterOptions::new(&host)) {
-            Ok(_) => "Browsers connected.".to_string(),
-            Err(e) => format!("Could not connect browsers: {e}"),
+            Ok(_) => i18n::t("Browsers connected."),
+            Err(e) => {
+                let e = e.to_string();
+                i18n::t_with("Could not connect browsers: {e}", &[("e", e)])
+            }
         }
     };
     app().main.set_message(msg.into());
     refresh_status();
+}
+
+/// The state of one browser, in the user's language. The browser's own name and the core's
+/// details are data and stay as they are. A manifest that points at another install is a
+/// registration we did not make, so it reads as such even when the two fields disagree.
+pub fn browser_state_text(supported: bool, registered: bool, points_to_this_host: bool) -> String {
+    if !supported {
+        i18n::t("not supported (sandboxed)")
+    } else if registered && points_to_this_host {
+        i18n::t("connected")
+    } else if registered || points_to_this_host {
+        i18n::t("connected to another Prism install")
+    } else {
+        i18n::t("not connected")
+    }
 }
 
 pub fn refresh_status() {
@@ -56,24 +76,34 @@ pub fn refresh_status() {
     let list = registration::status(&Browser::ALL, &host, &Locations::default());
     let installed: Vec<_> = list.iter().filter(|b| b.installed).collect();
     let text = if installed.is_empty() {
-        "No supported browsers found.".to_string()
+        i18n::t("No supported browsers found.")
     } else {
         installed
             .iter()
-            .map(|b| {
-                let state = if !b.supported {
-                    "not supported (sandboxed)"
-                } else if b.registered && b.points_to_this_host {
-                    "connected"
-                } else if b.registered {
-                    "connected to another copy"
-                } else {
-                    "not connected"
-                };
-                format!("{}: {state}", b.name)
-            })
+            .map(|b| format!("{}: {}", b.name, browser_state_text(b.supported, b.registered, b.points_to_this_host)))
             .collect::<Vec<_>>()
             .join(" · ")
     };
     app().main.set_browser_status(text.into());
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::browser;
+
+    #[test]
+    fn browser_known_statuses_translate_while_details_stay_plain() {
+        let _guard = crate::i18n::test_lock();
+        crate::i18n::apply("ru");
+        assert_eq!(browser::browser_state_text(true, true, true), "подключён");
+        assert_eq!(browser::browser_state_text(true, false, true), "подключён к другой установке Prism");
+        assert_eq!(browser::browser_state_text(true, false, false), "не подключён");
+        assert_eq!(browser::browser_state_text(false, false, false), "не поддерживается (песочница)");
+        assert_eq!(
+            crate::i18n::t_with("Could not connect browsers: {e}", &[("e", "raw OS detail".into())]),
+            "Не удалось подключить браузеры: raw OS detail"
+        );
+        crate::i18n::apply("en");
+        assert_eq!(browser::browser_state_text(true, true, true), "connected");
+    }
 }

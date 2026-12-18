@@ -12,7 +12,7 @@ export struct ZipRow {
 // "Download file" dialog: opened for links added here and links the browser sends.
 export component CaptureWindow inherits Window {
     default-font-family: Theme.ui-font;
-    title: "Download file · Crazy Diamond";
+    title: @tr("Download file · Crazy Diamond");
     icon: @image-url("icon.svg");
     preferred-width: 560px;
     max-height: root.zip-open ? 720px : 420px;
@@ -47,49 +47,49 @@ export component CaptureWindow inherits Window {
     VerticalLayout {
         padding: 20px;
         spacing: 10px;
-        Text { text: "Download file"; color: Theme.text; font-size: Theme.text-lg; font-weight: 700; }
+        Text { text: @tr("Download file"); color: Theme.text; font-size: Theme.text-lg; font-weight: 700; }
         Text { text: root.url; color: Theme.text-3; font-size: Theme.text-sm; overflow: elide; }
 
-        Caption { text: "FILE NAME"; }
+        Caption { text: @tr("FILE NAME"); }
         LineEdit { text <=> root.file-name; vertical-stretch: 0; }
 
-        Caption { text: "SAVE TO"; }
+        Caption { text: @tr("SAVE TO"); }
         HorizontalLayout {
             spacing: 8px;
             LineEdit { text <=> root.folder; }
-            PButton { text: "Browse…"; clicked => { root.browse(); } }
+            PButton { text: @tr("Browse…"); clicked => { root.browse(); } }
         }
 
         if root.needs-auth: VerticalLayout {
             spacing: 8px;
-            Caption { text: "THE SERVER ASKS FOR A LOGIN"; }
+            Caption { text: @tr("THE SERVER ASKS FOR A LOGIN"); }
             HorizontalLayout {
                 spacing: 8px;
-                LineEdit { placeholder-text: "User name"; text <=> root.username; }
-                LineEdit { placeholder-text: "Password"; input-type: InputType.password; text <=> root.password; }
-                PButton { text: "Try again"; clicked => { root.retry-auth(); } }
+                LineEdit { placeholder-text: @tr("User name"); text <=> root.username; }
+                LineEdit { placeholder-text: @tr("Password"); input-type: InputType.password; text <=> root.password; }
+                PButton { text: @tr("Try again"); clicked => { root.retry-auth(); } }
             }
         }
 
         HorizontalLayout {
             spacing: 8px;
             Text {
-                text: root.probing ? "Checking the link…" : root.size-text;
+                text: root.probing ? @tr("Checking the link…") : root.size-text;
                 font-family: root.probing ? Theme.ui-font : Theme.mono-font;
                 color: Theme.text-2;
                 horizontal-stretch: 1;
             }
-            if root.exists: Text { text: "A file with this name is already there; a new name will be used."; color: Theme.warning; font-size: Theme.text-sm; }
+            if root.exists: Text { text: @tr("A file with this name is already there; a new name will be used."); color: Theme.warning; font-size: Theme.text-sm; }
         }
         if root.info != "": Text { text: root.info; color: Theme.danger; wrap: word-wrap; font-size: Theme.text-sm; }
 
         if root.is-zip && !root.zip-open: HorizontalLayout {
             alignment: LayoutAlignment.start;
-            PButton { text: "\u{f1c6}  Look inside the ZIP"; clicked => { root.look-inside(); } }
+            PButton { icon: "\u{f1c6}"; text: @tr("Look inside the ZIP"); clicked => { root.look-inside(); } }
         }
         if root.zip-open: VerticalLayout {
             spacing: 6px;
-            Caption { text: root.zip-loading ? "READING THE ZIP…" : "INSIDE THE ZIP (" + root.zip-files.length + " FILES)"; }
+            Caption { text: root.zip-loading ? @tr("READING THE ZIP…") : @tr("INSIDE THE ZIP ({} FILES)", root.zip-files.length); }
             if root.zip-info != "": Text { text: root.zip-info; color: Theme.text-2; wrap: word-wrap; font-size: Theme.text-sm; }
             Card {
                 height: 220px;
@@ -101,7 +101,7 @@ export component CaptureWindow inherits Window {
                         spacing: 8px;
                         Text { text: f.path; color: Theme.text-2; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; font-size: Theme.text-sm; }
                         Text { text: f.size; color: Theme.text-3; font-family: Theme.mono-font; font-size: Theme.text-sm; vertical-alignment: center; }
-                        if f.can-get: PButton { text: "Get"; height: 24px; tip: "Download just this file into the folder above"; clicked => { root.get-file(f.index); } }
+                        if f.can-get: PButton { text: @tr("Get"); height: 24px; tip: @tr("Download just this file into the folder above"); clicked => { root.get-file(f.index); } }
                     }
                 }
             }
@@ -113,9 +113,9 @@ export component CaptureWindow inherits Window {
             alignment: LayoutAlignment.end;
             spacing: 8px;
             padding-top: 6px;
-            PButton { text: "Cancel"; clicked => { root.cancel(); } }
-            PButton { text: "Download later"; clicked => { root.later(); } }
-            PButton { text: "Start download"; primary: true; clicked => { root.start(); } }
+            PButton { text: @tr("Cancel"); clicked => { root.cancel(); } }
+            PButton { text: @tr("Download later"); clicked => { root.later(); } }
+            PButton { text: @tr("Start download"); primary: true; clicked => { root.start(); } }
         }
     }
 }
