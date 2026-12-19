@@ -95,9 +95,10 @@ component PopupMenuItem inherits Rectangle {
         }
     }
     touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        // Hover is tracked even when disabled, so a submenu does not close while the pointer
+        // rests on one of its greyed-out entries. Disabled clicks are ignored instead.
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { if (root.enabled) { root.clicked(); } }
         changed has-hover => {
             root.hovered-at(self.has-hover, root.absolute-position.x, root.absolute-position.y);
         }
@@ -124,8 +125,11 @@ component PopupMenuPanel inherits Rectangle {
     drop-shadow-offset-y: 6px;
     drop-shadow-color: #00000099;
 
+    // How many child entries report hover. Their TouchAreas cover the panel's own one, so
+    // `hover-touch.has-hover` alone stays false while the pointer is over a menu entry.
+    in-out property <int> item-hover-count: 0;
     // Whether the pointer is anywhere over the panel; a submenu stays open while it is.
-    out property <bool> panel-hover: hover-touch.has-hover;
+    out property <bool> panel-hover: hover-touch.has-hover || root.item-hover-count > 0;
 
     // Swallow clicks on the panel padding, so they do not reach the click-away layer.
     hover-touch := TouchArea {}
@@ -1123,6 +1127,10 @@ export component MainWindow inherits Window {
         y: min(root.menu-anchor-y, max(8px, root.height - self.height - 8px));
         for c in root.side-categories: PopupMenuItem {
             label: c.label;
+            hovered-at(h, x, y) => {
+                submenu-categories.item-hover-count = max(0,
+                    submenu-categories.item-hover-count + (h ? 1 : -1));
+            }
             clicked => { root.menu-open = false; root.menu-sub = 0; root.row-menu(root.menu-key, "category", c.key); }
         }
     }
@@ -1139,12 +1147,20 @@ export component MainWindow inherits Window {
         y: min(root.menu-anchor-y, max(8px, root.height - self.height - 8px));
         for q in root.side-queues: PopupMenuItem {
             label: q.label;
+            hovered-at(h, x, y) => {
+                submenu-queues.item-hover-count = max(0,
+                    submenu-queues.item-hover-count + (h ? 1 : -1));
+            }
             clicked => { root.menu-open = false; root.menu-sub = 0; root.row-menu(root.menu-key, "queue", q.key); }
         }
         PopupMenuSeparator {}
         PopupMenuItem {
             label: @tr("Remove from queue");
             enabled: root.menu-in-queue;
+            hovered-at(h, x, y) => {
+                submenu-queues.item-hover-count = max(0,
+                    submenu-queues.item-hover-count + (h ? 1 : -1));
+            }
             clicked => { root.menu-open = false; root.menu-sub = 0; root.row-menu(root.menu-key, "queue", ""); }
         }
     }
@@ -1166,6 +1182,10 @@ export component MainWindow inherits Window {
     // Hover state must not survive a closed menu.
     changed menu-open => {
         if (!root.menu-open) { root.menu-hover = 0; }
+    }
+    changed menu-sub => {
+        submenu-categories.item-hover-count = 0;
+        submenu-queues.item-hover-count = 0;
     }
     // Escape closes the submenu first, then the menu; the list keeps the focus once this
     // scope is gone, the same way Modal restores it.
