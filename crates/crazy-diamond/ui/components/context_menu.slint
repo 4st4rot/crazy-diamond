@@ -5,14 +5,24 @@ export component PopupMenuItem inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     in property <bool> submenu: false;
+    in property <bool> active: false;
     callback clicked();
     // hovered-at(hovered, window-x, window-y): the owner uses the position to line a submenu up
     // with this very item instead of with the top of the panel.
     callback hovered-at(bool, length, length);
+    // focused-at(content-y, height): the item became active (keyboard or hover) and may need
+    // scrolling. The position is relative to the menu content.
+    callback focused-at(length, length);
 
     height: 30px;
     border-radius: 4px;
-    background: touch.has-hover && root.enabled ? Theme.hover : transparent;
+    background: (touch.has-hover || root.active) && root.enabled ? Theme.hover : transparent;
+
+    changed active => {
+        if (root.active && root.enabled) {
+            root.focused-at(root.y, root.height);
+        }
+    }
 
     HorizontalLayout {
         padding-left: 10px;
@@ -89,5 +99,25 @@ export component PopupMenuPanel inherits Rectangle {
             spacing: 1px;
             @children
         }
+    }
+
+    // Brings the given item (relative to the menu content) into the visible part of the panel
+    // when the window is shorter than the menu; no-op when everything already fits.
+    public function scroll-to(y: length, item-height: length) {
+        if (content.preferred-height > self.height) {
+            let top = -flick.viewport-y;
+            let bottom = top + self.height;
+            if (y < top) {
+                flick.viewport-y = clamp(-y, self.height - content.preferred-height, 0px);
+            } else if (y + item-height > bottom) {
+                flick.viewport-y = clamp(-(y + item-height - self.height), self.height - content.preferred-height, 0px);
+            }
+        }
+    }
+
+    // The window position of an item whose content-relative position is `y`, taking the
+    // current scroll offset into account.
+    public function item-window-y(y: length) -> length {
+        return self.absolute-position.y + y + flick.viewport-y;
     }
 }
