@@ -10,6 +10,7 @@ import { LineEdit, ListView, SpinBox, CheckBox, ScrollView, ComboBox, TextEdit }
 import { Theme, PButton, PProgress, Card, Caption, NavItem, Modal, Field } from "theme.slint";
 import { PopupMenuItem, PopupMenuSeparator, PopupMenuPanel } from "components/context_menu.slint";
 import { SelectionAction, SideMenuAction, RowMenuAction } from "types.slint";
+import { Row, QueueRow, SideItem, StatBar, SettingField } from "items.slint";
 import { CaptureWindow, ZipRow } from "capture.slint";
 import { DetailsWindow, Segment, PeerRow } from "downloads/details_window.slint";
 import { VideoWindow, VideoChoice } from "video.slint";
@@ -22,47 +23,9 @@ import { PluginsWindow, CaptchaWindow, PluginRow, AccountRow } from "plugins.sli
 
 export { Theme, CaptureWindow, ZipRow, DetailsWindow, Segment, PeerRow, VideoWindow, VideoChoice, BatchWindow, TorrentWindow, PickRow, CompleteWindow, JobRow, ModelWindow, MiniWindow, PluginsWindow, CaptchaWindow, PluginRow, AccountRow }
 
-export struct Row {
-    id: string,
-    name: string,
-    status: string,
-    progress: float,
-    tone: int,
-    size: string,
-    speed: string,
-    eta: string,
-    can-start: bool,
-    can-pause: bool,
-    selected: bool,
-    done: bool,
-    trashed: bool,
-    in-queue: bool,
-    pinned: bool,
-    category: string,
-    host: string,
-    archive: bool,
-}
-
-export struct QueueRow {
-    id: string,
-    name: string,
-    max: int,
-    running: bool,
-    builtin: bool,
-    count: int,
-    // The schedule in words, "" when there is none.
-    schedule: string,
-}
-
-// One sidebar entry. key: "all", "unfinished", "finished", "trash", "cat:<id>" or "queue:<id>".
-export struct SideItem {
-    key: string,
-    label: string,
-    count: int,
-    running: bool,
-    builtin: bool,
-    icon: string,
-}
+// The data shapes are defined in items.slint and re-exported here: the Rust side imports them
+// from the generated module of this file.
+export { Row, QueueRow, SideItem, StatBar, SettingField }
 
 component DownloadRow inherits Rectangle {
     in property <Row> item;
@@ -340,12 +303,6 @@ component QueuesPage inherits VerticalLayout {
     }
 }
 
-export struct StatBar {
-    label: string,
-    value: string,
-    fraction: float,
-}
-
 component StatList inherits VerticalLayout {
     in property <string> title;
     in property <[StatBar]> bars;
@@ -436,21 +393,6 @@ component StatisticsPage inherits VerticalLayout {
             }
         }
     }
-}
-
-// One setting. kind: 0 switch, 1 number, 2 text, 3 password, 4 choice, 5 list (one per line),
-// 6 folder, 7 button.
-export struct SettingField {
-    kind: int,
-    label: string,
-    help: string,
-    b: bool,
-    i: int,
-    min: int,
-    max: int,
-    t: string,
-    choices: [string],
-    choice: int,
 }
 
 component SettingsPage inherits HorizontalLayout {
