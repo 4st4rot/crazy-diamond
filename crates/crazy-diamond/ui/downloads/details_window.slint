@@ -51,6 +51,8 @@ export component DetailsWindow inherits Window {
     in property <[Segment]> segments;
     // Torrents: the piece map (0–1 per cell) and the connected peers.
     in property <bool> is-torrent;
+    // True only for plain HTTP/FTP downloads, whose segments are byte ranges, one per connection.
+    in property <bool> shows-connections: true;
     in property <[float]> pieces;
     in property <string> pieces-text;
     in property <[PeerRow]> peers;
@@ -148,8 +150,8 @@ export component DetailsWindow inherits Window {
                 }
             }
         }
-        if !root.is-torrent: Caption { text: @tr("CONNECTIONS"); }
-        if !root.is-torrent: Rectangle {
+        if !root.is-torrent && root.shows-connections: Caption { text: @tr("CONNECTIONS"); }
+        if !root.is-torrent && root.shows-connections: Rectangle {
             height: 22px;
             border-radius: 4px;
             background: Theme.sunken;

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use prism_core::events::{CaptureInfo, VideoCapture};
 use prism_core::manager::{CaptureDecision, NewItem, StartMode, VideoDecision, VideoEntry};
-use prism_core::model::{SegmentInfo, Status};
+use prism_core::model::{ItemKind, SegmentInfo, Status};
 use prism_core::settings::ConflictAction;
 use serde_json::{Value, json};
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel};
@@ -363,6 +363,13 @@ fn segment_rows(segments: &[SegmentInfo], size: Option<u64>) -> Vec<Segment> {
         .collect()
 }
 
+/// Whether the connection bar may be drawn. The engine splits a plain HTTP/FTP download into byte
+/// ranges, one per connection. Media jobs (HLS/DASH and video pages) report fragment indices and
+/// torrents report pieces, so drawing those as connections would be wrong.
+fn shows_connections(kind: ItemKind) -> bool {
+    matches!(kind, ItemKind::Http | ItemKind::Ftp)
+}
+
 fn refresh_details(w: &DetailsWindow, id: &str) {
     let Some(d) = app().core.item_details(id) else {
         return close_details(id);
@@ -401,6 +408,7 @@ fn refresh_details(w: &DetailsWindow, id: &str) {
 
     w.set_segments(ModelRc::from(Rc::new(VecModel::from(segment_rows(&d.segments, size)))));
 
+    w.set_shows_connections(shows_connections(item.kind));
     w.set_is_torrent(d.torrent.is_some());
     if let Some(t) = &d.torrent {
         match &t.pieces {
@@ -788,6 +796,22 @@ pub fn retranslate() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn http_and_ftp_downloads_show_byte_range_connections() {
+        // A plain HTTP/FTP download is split into byte ranges, one per connection.
+        assert!(shows_connections(ItemKind::Http));
+        assert!(shows_connections(ItemKind::Ftp));
+    }
+
+    #[test]
+    fn media_and_torrent_downloads_do_not_show_connections() {
+        // Their "segments" are fragment indices or pieces, not connections, so the bar would lie.
+        assert!(!shows_connections(ItemKind::Hls));
+        assert!(!shows_connections(ItemKind::Dash));
+        assert!(!shows_connections(ItemKind::Video));
+        assert!(!shows_connections(ItemKind::Torrent));
+    }
 
     #[test]
     fn graph_path() {
