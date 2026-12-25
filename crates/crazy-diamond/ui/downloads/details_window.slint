@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Theme, PButton, PProgress, Card, Caption } from "theme.slint";
+import { Theme, PButton, PProgress, Card, Caption } from "../theme.slint";
 
 // One connection's part of the file, as fractions of the whole file.
 export struct Segment {
@@ -28,7 +28,7 @@ export struct PeerRow {
 export component DetailsWindow inherits Window {
     default-font-family: Theme.ui-font;
     title: @tr("Details · Crazy Diamond");
-    icon: @image-url("icon.svg");
+    icon: @image-url("../icon.svg");
     preferred-width: 640px;
     preferred-height: 520px;
     background: Theme.base;
