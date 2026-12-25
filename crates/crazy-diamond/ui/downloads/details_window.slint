@@ -7,6 +7,10 @@ export struct Segment {
     span: float,
     done: float,
     active: bool,
+    // Formatted speed of the connection working on it; empty when it is not transferring.
+    speed: string,
+    // 0 idle, 1 active, 2 retrying, 3 failed, 4 done — the drawing stays a plain bool for now.
+    state: int,
 }
 
 component Stat inherits VerticalLayout {

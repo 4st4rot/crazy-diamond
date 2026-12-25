@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use prism_core::events::{CaptureInfo, VideoCapture};
 use prism_core::manager::{CaptureDecision, NewItem, StartMode, VideoDecision, VideoEntry};
-use prism_core::model::Status;
+use prism_core::model::{SegmentInfo, Status};
 use prism_core::settings::ConflictAction;
 use serde_json::{Value, json};
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel};
@@ -321,6 +321,48 @@ fn close_details(id: &str) {
     }
 }
 
+// The state of a segment as the details window receives it (`Segment.state` in the Slint model).
+const SEGMENT_IDLE: i32 = 0;
+const SEGMENT_ACTIVE: i32 = 1;
+const SEGMENT_RETRYING: i32 = 2;
+const SEGMENT_FAILED: i32 = 3;
+const SEGMENT_DONE: i32 = 4;
+
+fn segment_state(state: &str) -> i32 {
+    match state {
+        "active" => SEGMENT_ACTIVE,
+        "retrying" => SEGMENT_RETRYING,
+        "failed" => SEGMENT_FAILED,
+        "done" => SEGMENT_DONE,
+        _ => SEGMENT_IDLE,
+    }
+}
+
+/// The segment list as the details window draws it: byte ranges become fractions of the file, and
+/// each row keeps the speed and the state of the connection working on it.
+fn segment_rows(segments: &[SegmentInfo], size: Option<u64>) -> Vec<Segment> {
+    // A file without a known size falls back to the last range's end, and an empty one to 1 byte,
+    // so the fractions below never divide by zero.
+    let total = size
+        .or_else(|| segments.iter().map(|s| s.end).max())
+        .filter(|t| *t > 0)
+        .unwrap_or(1) as f32;
+    segments
+        .iter()
+        .map(|s| {
+            let span = s.end.saturating_sub(s.start).max(1) as f32;
+            Segment {
+                start: s.start as f32 / total,
+                span: span / total,
+                done: (s.pos.saturating_sub(s.start) as f32 / span).clamp(0.0, 1.0),
+                active: s.speed > 0,
+                speed: if s.speed > 0 { format!("{}/s", rows::bytes(s.speed)) } else { String::new() }.into(),
+                state: segment_state(&s.state),
+            }
+        })
+        .collect()
+}
+
 fn refresh_details(w: &DetailsWindow, id: &str) {
     let Some(d) = app().core.item_details(id) else {
         return close_details(id);
@@ -357,25 +399,7 @@ fn refresh_details(w: &DetailsWindow, id: &str) {
     w.set_can_pause(can_pause);
     w.set_error(item.error.clone().unwrap_or_default().into());
 
-    // Segments as fractions of the file.
-    let total = size
-        .or_else(|| d.segments.iter().map(|s| s.end).max())
-        .filter(|t| *t > 0)
-        .unwrap_or(1) as f32;
-    let segments: Vec<Segment> = d
-        .segments
-        .iter()
-        .map(|s| {
-            let span = s.end.saturating_sub(s.start).max(1) as f32;
-            Segment {
-                start: s.start as f32 / total,
-                span: span / total,
-                done: (s.pos.saturating_sub(s.start) as f32 / span).clamp(0.0, 1.0),
-                active: s.speed > 0,
-            }
-        })
-        .collect();
-    w.set_segments(ModelRc::from(Rc::new(VecModel::from(segments))));
+    w.set_segments(ModelRc::from(Rc::new(VecModel::from(segment_rows(&d.segments, size)))));
 
     w.set_is_torrent(d.torrent.is_some());
     if let Some(t) = &d.torrent {
@@ -939,5 +963,89 @@ mod tests {
         crate::i18n::apply("en");
         let failed = video_view("Clip", None, Some("yt-dlp said no"), &single, Some("v480"));
         assert_eq!(failed.info, "Could not read this video: yt-dlp said no");
+    }
+
+    // ------------------------------------------------------------ details segments
+    use prism_core::model::SegmentInfo;
+
+    fn seg(start: u64, pos: u64, end: u64, speed: u64, state: &str) -> SegmentInfo {
+        SegmentInfo { start, pos, end, speed, state: state.into() }
+    }
+
+    #[test]
+    fn segment_rows_of_an_empty_list_is_empty() {
+        assert!(segment_rows(&[], Some(1000)).is_empty());
+        assert!(segment_rows(&[], None).is_empty());
+    }
+
+    #[test]
+    fn segment_rows_converts_one_range_to_fractions() {
+        let rows = segment_rows(&[seg(0, 250, 500, 1024, "active")], Some(1000));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].start, 0.0);
+        assert_eq!(rows[0].span, 0.5);
+        assert_eq!(rows[0].done, 0.5);
+        assert!(rows[0].active);
+        assert_eq!(rows[0].speed, "1.0 KB/s");
+        assert_eq!(rows[0].state, SEGMENT_ACTIVE);
+    }
+
+    #[test]
+    fn segment_rows_places_several_ranges_side_by_side() {
+        let rows = segment_rows(&[seg(0, 500, 500, 0, "done"), seg(500, 600, 1000, 0, "idle")], Some(1000));
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].start, rows[0].span, rows[0].done), (0.0, 0.5, 1.0));
+        assert_eq!((rows[1].start, rows[1].span, rows[1].done), (0.5, 0.5, 0.2));
+        assert!(!rows[0].active && !rows[1].active);
+        assert_eq!(rows[0].speed, "");
+        assert_eq!((rows[0].state, rows[1].state), (SEGMENT_DONE, SEGMENT_IDLE));
+    }
+
+    #[test]
+    fn segment_rows_keeps_a_zero_range_visible() {
+        let rows = segment_rows(&[seg(10, 10, 10, 0, "idle")], Some(1000));
+        assert_eq!(rows[0].span, 0.001);
+        assert_eq!(rows[0].done, 0.0);
+    }
+
+    #[test]
+    fn segment_rows_maps_every_state() {
+        let rows = segment_rows(
+            &[
+                seg(0, 0, 100, 0, "idle"),
+                seg(100, 50, 200, 10, "active"),
+                seg(200, 200, 300, 0, "retrying"),
+                seg(300, 300, 400, 0, "failed"),
+                seg(400, 500, 500, 0, "done"),
+            ],
+            Some(500),
+        );
+        let states: Vec<i32> = rows.iter().map(|r| r.state).collect();
+        assert_eq!(states, vec![SEGMENT_IDLE, SEGMENT_ACTIVE, SEGMENT_RETRYING, SEGMENT_FAILED, SEGMENT_DONE]);
+        assert_eq!(rows.iter().filter(|r| r.active).count(), 1);
+        assert_eq!(rows[4].done, 1.0);
+    }
+
+    #[test]
+    fn segment_rows_falls_back_to_the_last_end_without_a_size() {
+        let rows = segment_rows(&[seg(0, 400, 400, 0, "done"), seg(400, 600, 800, 0, "idle")], None);
+        assert_eq!((rows[0].start, rows[0].span, rows[0].done), (0.0, 0.5, 1.0));
+        assert_eq!((rows[1].start, rows[1].span, rows[1].done), (0.5, 0.5, 0.5));
+    }
+
+    #[test]
+    fn segment_rows_survives_an_unknown_size() {
+        let rows = segment_rows(&[seg(0, 0, u64::MAX, 0, "active")], None);
+        assert!(rows[0].start.is_finite() && rows[0].span.is_finite() && rows[0].done.is_finite());
+        assert!((0.0..=1.0).contains(&rows[0].start));
+        assert!((0.0..=1.0).contains(&rows[0].span));
+        assert_eq!(rows[0].done, 0.0);
+    }
+
+    #[test]
+    fn segment_rows_of_a_zero_sized_file_does_not_divide_by_zero() {
+        let rows = segment_rows(&[seg(0, 0, 0, 0, "idle")], Some(0));
+        assert!(rows[0].start.is_finite() && rows[0].span.is_finite() && rows[0].done.is_finite());
+        assert_eq!(rows[0].span, 1.0);
     }
 }
