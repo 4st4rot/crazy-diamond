@@ -68,6 +68,36 @@ export component DetailsWindow inherits Window {
     callback open-folder();
     callback close();
 
+    // The segment states as the Rust side numbers them (`Segment.state`, see `windows.rs`).
+    private property <int> segment-idle: 0;
+    private property <int> segment-active: 1;
+    private property <int> segment-retrying: 2;
+    private property <int> segment-failed: 3;
+    private property <int> segment-done: 4;
+
+    // The downloaded part of a segment, coloured by its state.
+    pure function segment-fill(state: int) -> brush {
+        if (state == segment-done) { return Theme.accent-solid; }
+        if (state == segment-failed) { return Theme.danger; }
+        if (state == segment-retrying) { return Theme.warning; }
+        if (state == segment-idle) { return Theme.text-disabled; }
+        return Theme.accent;
+    }
+
+    // The outline is the second cue besides colour: its thickness and presence tell a waiting
+    // segment (thin) from a retrying or failed one (thick) even where the colour is hard to read.
+    pure function segment-border-width(state: int) -> length {
+        if (state == segment-retrying || state == segment-failed) { return 2px; }
+        if (state == segment-idle) { return 1px; }
+        return 0px;
+    }
+
+    pure function segment-border(state: int) -> brush {
+        if (state == segment-retrying) { return Theme.warning; }
+        if (state == segment-failed) { return Theme.danger; }
+        return Theme.border-subtle;
+    }
+
     VerticalLayout {
         padding: 20px;
         spacing: 12px;
@@ -135,8 +165,15 @@ export component DetailsWindow inherits Window {
                     y: 0;
                     height: parent.height;
                     width: parent.width * s.done;
-                    background: s.active ? Theme.accent : Theme.accent-solid;
+                    background: segment-fill(s.state);
                     animate width { duration: 400ms; }
+                }
+                // Drawn over the progress, so the outline stays visible when a segment is full.
+                Rectangle {
+                    background: transparent;
+                    border-width: segment-border-width(s.state);
+                    border-color: segment-border(s.state);
+                    border-radius: 2px;
                 }
             }
         }
