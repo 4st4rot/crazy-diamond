@@ -338,6 +338,21 @@ fn segment_state(state: &str) -> i32 {
     }
 }
 
+/// The byte range of one connection as the details window shows it. `SegmentInfo::end` is
+/// exclusive, so the last byte is `end - 1`; a range open to the end of an unknown file has no
+/// last byte and stops at an ellipsis.
+fn segment_range(start: u64, end: u64) -> String {
+    if end == u64::MAX {
+        format!("{} – …", rows::bytes(start))
+    } else {
+        format!(
+            "{} – {}",
+            rows::bytes(start),
+            rows::bytes(end.saturating_sub(1))
+        )
+    }
+}
+
 /// The segment list as the details window draws it: byte ranges become fractions of the file, and
 /// each row keeps the speed and the state of the connection working on it.
 fn segment_rows(segments: &[SegmentInfo], size: Option<u64>) -> Vec<Segment> {
@@ -349,9 +364,12 @@ fn segment_rows(segments: &[SegmentInfo], size: Option<u64>) -> Vec<Segment> {
         .unwrap_or(1) as f32;
     segments
         .iter()
-        .map(|s| {
+        .enumerate()
+        .map(|(i, s)| {
             let span = s.end.saturating_sub(s.start).max(1) as f32;
             Segment {
+                index: i as i32 + 1,
+                range: segment_range(s.start, s.end).into(),
                 start: s.start as f32 / total,
                 span: span / total,
                 done: (s.pos.saturating_sub(s.start) as f32 / span).clamp(0.0, 1.0),
@@ -394,7 +412,7 @@ fn refresh_details(w: &DetailsWindow, id: &str) {
     w.set_eta_text(p.and_then(|p| p.eta_secs).map(rows::eta).unwrap_or_else(|| "–".into()).into());
     let peers = d.torrent.as_ref().map(|t| t.peers.len());
     let connections = p.map(|p| p.connections).unwrap_or(0);
-    w.set_connections_text(connections_text(peers, connections).into());
+    w.set_connections_text(connections_text(peers, connections, d.segments.len()).into());
     w.set_progress(match (status, p.and_then(|p| p.fraction)) {
         (Status::Completed, _) => 1.0,
         (_, Some(f)) => f as f32,
@@ -438,9 +456,12 @@ fn refresh_details(w: &DetailsWindow, id: &str) {
 
 /// The details window's connection count: a torrent counts its peers, anything else counts its
 /// open connections. A plain count is a number, not a phrase.
-fn connections_text(peers: Option<usize>, connections: u32) -> String {
+fn connections_text(peers: Option<usize>, connections: u32, total: usize) -> String {
     match peers {
         Some(n) => i18n::tn("{count} peers", n as i64, &[]),
+        // While the details window lists every range, a bare active count reads like a
+        // contradiction ("0 connections" next to eight rows), so show both numbers.
+        None if total > 1 => format!("{connections} / {total}"),
         None => connections.to_string(),
     }
 }
@@ -843,14 +864,14 @@ mod tests {
         assert_eq!(picks[2]["subLabel"], "файлы меньше");
         assert_eq!(picks[5]["label"], "MP3");
         assert_eq!(picks[5]["subLabel"], "320 kbps");
-        assert_eq!(connections_text(Some(5), 5), "5 пиров");
+        assert_eq!(connections_text(Some(5), 5, 5), "5 пиров");
         crate::i18n::apply("en");
         let picks = playlist_choices();
         assert_eq!(picks[0]["label"], "Best available");
         assert_eq!(picks[0]["subLabel"], "Highest resolution per video");
         assert_eq!(picks[1]["subLabel"], "or the closest below");
         assert_eq!(picks[2]["subLabel"], "smaller files");
-        assert_eq!(connections_text(Some(5), 5), "5 peers");
+        assert_eq!(connections_text(Some(5), 5, 5), "5 peers");
     }
 
     /// A torrent's peer count is a phrase and takes the plural forms of the language; a plain
@@ -860,19 +881,19 @@ mod tests {
         let _guard = crate::i18n::test_lock();
         crate::i18n::apply("en");
         // English keeps the plural for one, as the source did: the words are byte-identical.
-        assert_eq!(connections_text(Some(0), 0), "0 peers");
-        assert_eq!(connections_text(Some(1), 1), "1 peers");
-        assert_eq!(connections_text(Some(12), 12), "12 peers");
-        assert_eq!(connections_text(None, 0), "0");
-        assert_eq!(connections_text(None, 4), "4");
+        assert_eq!(connections_text(Some(0), 0, 0), "0 peers");
+        assert_eq!(connections_text(Some(1), 1, 0), "1 peers");
+        assert_eq!(connections_text(Some(12), 12, 0), "12 peers");
+        assert_eq!(connections_text(None, 0, 0), "0");
+        assert_eq!(connections_text(None, 4, 0), "4");
         assert_eq!(pieces_text(3, 10), "3 of 10");
         crate::i18n::apply("ru");
-        assert_eq!(connections_text(Some(0), 0), "0 пиров");
-        assert_eq!(connections_text(Some(1), 1), "1 пир");
-        assert_eq!(connections_text(Some(3), 3), "3 пира");
-        assert_eq!(connections_text(Some(12), 12), "12 пиров");
-        assert_eq!(connections_text(Some(21), 21), "21 пир");
-        assert_eq!(connections_text(None, 4), "4", "a connection count is a number, not a phrase");
+        assert_eq!(connections_text(Some(0), 0, 0), "0 пиров");
+        assert_eq!(connections_text(Some(1), 1, 0), "1 пир");
+        assert_eq!(connections_text(Some(3), 3, 0), "3 пира");
+        assert_eq!(connections_text(Some(12), 12, 0), "12 пиров");
+        assert_eq!(connections_text(Some(21), 21, 0), "21 пир");
+        assert_eq!(connections_text(None, 4, 0), "4", "a connection count is a number, not a phrase");
         assert_eq!(pieces_text(3, 10), "3 из 10");
         crate::i18n::apply("en");
     }
@@ -1071,5 +1092,49 @@ mod tests {
         let rows = segment_rows(&[seg(0, 0, 0, 0, "idle")], Some(0));
         assert!(rows[0].start.is_finite() && rows[0].span.is_finite() && rows[0].done.is_finite());
         assert_eq!(rows[0].span, 1.0);
+    }
+
+    #[test]
+    fn segment_ranges_show_the_exclusive_end_as_the_last_byte() {
+        // `end` is exclusive, so the range ends at `end - 1`: the first 4 MiB are `0 – 4194303`.
+        assert_eq!(segment_range(0, 4 * 1024 * 1024), "0 B – 4.0 MB");
+        assert_eq!(
+            segment_range(4 * 1024 * 1024, 8 * 1024 * 1024),
+            "4.0 MB – 8.0 MB"
+        );
+    }
+
+    #[test]
+    fn segment_ranges_keep_an_unknown_end_open() {
+        // A range that runs to the end of an unknown file has no last byte to show.
+        assert_eq!(segment_range(1024, u64::MAX), "1.0 KB – …");
+    }
+
+    #[test]
+    fn segment_rows_number_the_connections_and_keep_their_ranges() {
+        let rows = segment_rows(
+            &[
+                seg(0, 1024, 4 * 1024 * 1024, 900, "active"),
+                seg(4 * 1024 * 1024, 4 * 1024 * 1024, 8 * 1024 * 1024, 0, "idle"),
+            ],
+            Some(8 * 1024 * 1024),
+        );
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].index, 1);
+        assert_eq!(rows[1].index, 2);
+        assert_eq!(rows[0].range, "0 B – 4.0 MB");
+        assert_eq!(rows[1].range, "4.0 MB – 8.0 MB");
+        assert_eq!(rows[0].speed, "900 B/s");
+        assert_eq!(rows[1].speed, "");
+    }
+
+    #[test]
+    fn connections_counter_reads_active_over_total() {
+        assert_eq!(connections_text(None, 8, 8), "8 / 8");
+        assert_eq!(connections_text(None, 0, 8), "0 / 8");
+        assert_eq!(connections_text(None, 3, 8), "3 / 8");
+        // A single connection has nothing to compare with, and no list to explain.
+        assert_eq!(connections_text(None, 1, 1), "1");
+        assert_eq!(connections_text(None, 0, 0), "0");
     }
 }

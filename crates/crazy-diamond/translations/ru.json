@@ -1903,5 +1903,7 @@
   "An index of plugin rule files. Empty: no updates.": "Список файлов правил плагинов. Пусто — без обновлений.",
   "Update plugins now": "Обновить плагины сейчас",
   "Open the plugins folder": "Открыть папку плагинов",
-  "Your own rule files (.toml) there replace the built-in plugins with the same id.": "Ваши файлы правил (.toml) в этой папке заменяют встроенные плагины с тем же id."
+  "Your own rule files (.toml) there replace the built-in plugins with the same id.": "Ваши файлы правил (.toml) в этой папке заменяют встроенные плагины с тем же id.",
+  "Range": "Диапазон",
+  "State": "Состояние"
 }
