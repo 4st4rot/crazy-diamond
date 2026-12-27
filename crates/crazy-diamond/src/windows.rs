@@ -8,6 +8,7 @@ use std::time::Duration;
 use prism_core::events::{CaptureInfo, VideoCapture};
 use prism_core::manager::{CaptureDecision, NewItem, StartMode, VideoDecision, VideoEntry};
 use prism_core::model::{ItemKind, SegmentInfo, Status};
+use prism_core::settings::{ConnectionSpeedColors, Settings};
 use prism_core::settings::ConflictAction;
 use serde_json::{Value, json};
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel};
@@ -353,6 +354,32 @@ fn segment_range(start: u64, end: u64) -> String {
     }
 }
 
+/// Relative pace of one connection among the connections of the same download: 0 means it is not
+/// transferring, 1..=4 are quartiles of the rank among the positive speeds. Equal speeds always land
+/// on the same level, and the result does not depend on the order of the rows.
+/// How much of the job's transfer this connection carries: 0 means idle, 1..4 are the shares below
+/// 5%, 15% and 30%. A single working connection stays in the middle band so that an ordinary
+/// download is not painted as the most active one.
+fn speed_level(speed: u64, speeds: &[u64]) -> i32 {
+    if speed == 0 {
+        return 0;
+    }
+    let total: u128 = speeds.iter().map(|v| *v as u128).sum();
+    if total == 0 || speeds.iter().filter(|v| **v > 0).count() < 2 {
+        return 2;
+    }
+    let share = speed as f64 / total as f64;
+    if share < 0.05 {
+        1
+    } else if share < 0.15 {
+        2
+    } else if share < 0.30 {
+        3
+    } else {
+        4
+    }
+}
+
 /// The segment list as the details window draws it: byte ranges become fractions of the file, and
 /// each row keeps the speed and the state of the connection working on it.
 fn segment_rows(segments: &[SegmentInfo], size: Option<u64>) -> Vec<Segment> {
@@ -362,6 +389,7 @@ fn segment_rows(segments: &[SegmentInfo], size: Option<u64>) -> Vec<Segment> {
         .or_else(|| segments.iter().map(|s| s.end).max())
         .filter(|t| *t > 0)
         .unwrap_or(1) as f32;
+    let rates: Vec<u64> = segments.iter().map(|s| s.speed).filter(|v| *v > 0).collect();
     segments
         .iter()
         .enumerate()
@@ -376,6 +404,7 @@ fn segment_rows(segments: &[SegmentInfo], size: Option<u64>) -> Vec<Segment> {
                 active: s.speed > 0,
                 speed: if s.speed > 0 { format!("{}/s", rows::bytes(s.speed)) } else { String::new() }.into(),
                 state: segment_state(&s.state),
+                speed_level: speed_level(s.speed, &rates),
             }
         })
         .collect()
@@ -384,6 +413,12 @@ fn segment_rows(segments: &[SegmentInfo], size: Option<u64>) -> Vec<Segment> {
 /// Whether the connection bar may be drawn. The engine splits a plain HTTP/FTP download into byte
 /// ranges, one per connection. Media jobs (HLS/DASH and video pages) report fragment indices and
 /// torrents report pieces, so drawing those as connections would be wrong.
+/// Relative colours are opt-in: the window keeps its state colours until the user asks for the
+/// share-based scale.
+fn relative_speed_colors(settings: &Settings) -> bool {
+    matches!(settings.appearance.connection_speed_colors, ConnectionSpeedColors::Relative)
+}
+
 fn shows_connections(kind: ItemKind) -> bool {
     matches!(kind, ItemKind::Http | ItemKind::Ftp)
 }
@@ -427,6 +462,7 @@ fn refresh_details(w: &DetailsWindow, id: &str) {
     w.set_segments(ModelRc::from(Rc::new(VecModel::from(segment_rows(&d.segments, size)))));
 
     w.set_shows_connections(shows_connections(item.kind));
+    w.set_relative_speed_colors(relative_speed_colors(&app().core.settings()));
     w.set_is_torrent(d.torrent.is_some());
     if let Some(t) = &d.torrent {
         match &t.pieces {
@@ -436,6 +472,7 @@ fn refresh_details(w: &DetailsWindow, id: &str) {
             }
             None => w.set_pieces_text(i18n::t("Getting the torrent's details…").into()),
         }
+        let peer_rates: Vec<u64> = t.peers.iter().map(|p| p.speed).filter(|v| *v > 0).collect();
         let peers: Vec<crate::PeerRow> = t
             .peers
             .iter()
@@ -444,6 +481,7 @@ fn refresh_details(w: &DetailsWindow, id: &str) {
                 client: p.client.clone().unwrap_or_default().into(),
                 speed: if p.speed > 0 { format!("{}/s", rows::bytes(p.speed)) } else { String::new() }.into(),
                 downloaded: rows::bytes(p.downloaded).into(),
+                speed_level: speed_level(p.speed, &peer_rates),
             })
             .collect();
         w.set_peers(ModelRc::new(VecModel::from(peers)));
@@ -1136,5 +1174,79 @@ mod tests {
         // A single connection has nothing to compare with, and no list to explain.
         assert_eq!(connections_text(None, 1, 1), "1");
         assert_eq!(connections_text(None, 0, 0), "0");
+    }
+
+    #[test]
+    fn speed_levels_split_the_job_speed_between_the_connections() {
+        // 100/200/300/400 of 1000 is 10 %, 20 %, 30 % and 40 % of the job.
+        let speeds = [100, 200, 300, 400];
+        assert_eq!(speed_level(100, &speeds), 2);
+        assert_eq!(speed_level(200, &speeds), 3);
+        assert_eq!(speed_level(300, &speeds), 4);
+        assert_eq!(speed_level(400, &speeds), 4);
+        // The order of the rows must not matter.
+        let shuffled = [300, 100, 400, 200];
+        assert_eq!(speed_level(100, &shuffled), 2);
+        assert_eq!(speed_level(400, &shuffled), 4);
+    }
+
+    #[test]
+    fn speed_levels_put_the_thresholds_on_the_higher_band() {
+        // Exactly 5 %, 15 % and 30 % of the job belong to the band above the threshold.
+        assert_eq!(speed_level(1, &[1, 19]), 2, "5 % of 1000");
+        assert_eq!(speed_level(3, &[3, 17]), 3, "15 % of 20");
+        assert_eq!(speed_level(3, &[3, 7]), 4, "30 % of 10");
+        // Just below each threshold stays in the lower band.
+        assert_eq!(speed_level(4, &[4, 96]), 1, "4 % of 20");
+        assert_eq!(speed_level(14, &[14, 86]), 2, "14 % of 20");
+        assert_eq!(speed_level(29, &[29, 71]), 3, "29 % of 20");
+    }
+
+    #[test]
+    fn speed_levels_keep_even_speeds_and_lone_connections_middle() {
+        // Three equal connections are a third of the job each, so all of them are the top band.
+        let speeds = [500, 500, 500];
+        for speed in speeds {
+            assert_eq!(speed_level(speed, &speeds), 4);
+        }
+        // A single working connection has nothing to compare with and stays average.
+        assert_eq!(speed_level(500, &[500]), 2);
+    }
+
+    #[test]
+    fn speed_levels_treat_a_stalled_connection_as_no_transfer() {
+        assert_eq!(speed_level(0, &[0, 1000]), 0);
+        assert_eq!(speed_level(0, &[]), 0);
+        assert_eq!(speed_level(1000, &[]), 2);
+        // The total must not overflow with extreme rates.
+        assert_eq!(speed_level(u64::MAX, &[1, u64::MAX]), 4);
+        assert_eq!(speed_level(1, &[1, u64::MAX]), 1);
+    }
+
+    #[test]
+    fn segment_rows_carry_the_relative_level_of_each_connection() {
+        let segments = [
+            seg(0, 0, 4 * 1024 * 1024, 100, "active"),
+            seg(4 * 1024 * 1024, 0, 8 * 1024 * 1024, 1000, "active"),
+            seg(8 * 1024 * 1024, 0, 12 * 1024 * 1024, 0, "idle"),
+        ];
+        let rows = segment_rows(&segments, Some(12 * 1024 * 1024));
+        assert_eq!(rows[0].speed_level, 2, "100 B/s of 1100 B/s is 9 %");
+        assert_eq!(rows[1].speed_level, 4);
+        assert_eq!(rows[2].speed_level, 0, "an idle connection transfers nothing");
+    }
+
+    #[test]
+    fn connection_speed_colours_default_to_standard_and_survive_a_reload() {
+        let standard = Settings::default();
+        assert!(!relative_speed_colors(&standard), "the window keeps state colours by default");
+        let json = serde_json::to_string(&standard).unwrap();
+        assert!(json.contains("\"connectionSpeedColors\":\"standard\""), "{json}");
+        let again: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(again.appearance.connection_speed_colors, ConnectionSpeedColors::Standard);
+
+        let relative: Settings =
+            serde_json::from_str(&json.replace("\"standard\"", "\"relative\"")).unwrap();
+        assert!(relative_speed_colors(&relative), "the stored choice switches the scale on");
     }
 }

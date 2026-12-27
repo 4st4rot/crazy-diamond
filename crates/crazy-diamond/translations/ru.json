@@ -1,4 +1,6 @@
 {
+  "Connection speed colouring": "Цветовая индикация скорости соединений",
+  "Relative speed": "Относительная скорость",
   "Prism could not start": "Не удалось запустить Prism",
   "Decrease {label}": "Уменьшить: {label}",
   "Increase {label}": "Увеличить: {label}",
@@ -1198,7 +1200,7 @@
   "Reading…": "Чтение…",
   "Add files…": "Добавить файлы…",
   "or drop more here": "или перетащите сюда ещё",
-  "Standard": "Стандартное",
+  "Standard": "Стандартная",
   "High quality": "Высокое качество",
   "GIF is for short clips: up to a minute.": "GIF — для коротких клипов: до минуты.",
   "All files in one": "Все файлы в одном",

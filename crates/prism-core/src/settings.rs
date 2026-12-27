@@ -130,6 +130,17 @@ pub enum Theme {
     Light,
 }
 
+/// How the connections of a download are coloured in the details window.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConnectionSpeedColors {
+    /// Colour by connection state, as the window always did.
+    #[default]
+    Standard,
+    /// Colour a working connection by its share of the job's speed.
+    Relative,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Density {
@@ -159,6 +170,8 @@ pub struct Appearance {
     pub saved_colors: Vec<String>,
     pub density: Density,
     pub motion: MotionPref,
+    /// Colour the connections by state, or by their share of the download's speed.
+    pub connection_speed_colors: ConnectionSpeedColors,
     /// Replace backdrop blur by solid tinted surfaces (slow GPUs / preference).
     pub reduce_transparency: bool,
     /// Use the OS window material (Mica / vibrancy) behind the window.
@@ -213,6 +226,7 @@ impl Default for Appearance {
             saved_colors: Vec::new(),
             density: Density::Comfortable,
             motion: MotionPref::System,
+            connection_speed_colors: ConnectionSpeedColors::Standard,
             reduce_transparency: false,
             window_material: true,
             system_title_bar: false,

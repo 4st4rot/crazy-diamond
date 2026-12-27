@@ -15,6 +15,8 @@ export struct Segment {
     speed: string,
     // 0 idle, 1 active, 2 retrying, 3 failed, 4 done — the drawing stays a plain bool for now.
     state: int,
+    // Relative pace among the connections of the same download: 0 no transfer, 1..4 quartiles.
+    speed-level: int,
 }
 
 component Stat inherits VerticalLayout {
@@ -102,6 +104,8 @@ export struct PeerRow {
     client: string,
     speed: string,
     downloaded: string,
+    // Relative pace among the peers of the same torrent: 0 no transfer, 1..4 quartiles.
+    speed-level: int,
 }
 
 export component DetailsWindow inherits Window {
@@ -128,6 +132,8 @@ export component DetailsWindow inherits Window {
     in property <bool> is-torrent;
     // True only for plain HTTP/FTP downloads, whose segments are byte ranges, one per connection.
     in property <bool> shows-connections: true;
+    /// Colour a working connection by its share of the download's speed instead of its state.
+    in property <bool> relative-speed-colors: false;
     in property <[float]> pieces;
     in property <string> pieces-text;
     in property <[PeerRow]> peers;
@@ -159,6 +165,16 @@ export component DetailsWindow inherits Window {
         if (state == segment-retrying) { return Theme.warning; }
         if (state == segment-idle) { return Theme.text-disabled; }
         return Theme.accent;
+    }
+
+    // Relative pace palette: grey means no transfer, the rest are quartiles of the rank among the
+    // active connections of the same download (connections) or torrent (peers).
+    pure function speed-color(level: int) -> brush {
+        if (level == 1) { return #5689D8; }
+        if (level == 2) { return #42B8C5; }
+        if (level == 3) { return #E5B83E; }
+        if (level == 4) { return #F28C28; }
+        return #747986;
     }
 
     // The outline is the second cue besides colour: its thickness and presence tell a waiting
@@ -221,7 +237,7 @@ export component DetailsWindow inherits Window {
                     Text { text: p.address; color: Theme.text-2; font-family: Theme.mono-font; font-size: Theme.text-sm; width: 200px; overflow: elide; vertical-alignment: center; }
                     Text { text: p.client; color: Theme.text-3; font-size: Theme.text-sm; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
                     Text { text: p.downloaded; color: Theme.text-3; font-family: Theme.mono-font; font-size: Theme.text-sm; vertical-alignment: center; }
-                    Text { text: p.speed; color: Theme.accent; font-family: Theme.mono-font; font-size: Theme.text-sm; width: 90px; horizontal-alignment: right; vertical-alignment: center; }
+                    Text { text: p.speed; color: root.relative-speed-colors ? (p.speed-level > 0 ? speed-color(p.speed-level) : Theme.text-3) : Theme.accent; font-family: Theme.mono-font; font-size: Theme.text-sm; width: 90px; horizontal-alignment: right; vertical-alignment: center; }
                 }
             }
         }
@@ -245,7 +261,7 @@ export component DetailsWindow inherits Window {
                     y: 0;
                     height: parent.height;
                     width: parent.width * s.done;
-                    background: segment-fill(s.state);
+                    background: root.relative-speed-colors && s.state == segment-active ? speed-color(s.speed-level) : segment-fill(s.state);
                     animate width { duration: 400ms; }
                 }
                 // Drawn over the progress, so the outline stays visible when a segment is full.
@@ -281,7 +297,7 @@ export component DetailsWindow inherits Window {
                     range-text: s.range;
                     progress: s.done;
                     speed-text: s.speed;
-                    tint: segment-fill(s.state);
+                    tint: root.relative-speed-colors && s.state == segment-active ? speed-color(s.speed-level) : segment-fill(s.state);
                     state-text: s.state == segment-done ? @tr("Done") : s.state == segment-failed ? @tr("Failed") : s.state == segment-retrying ? @tr("Retrying") : s.state == segment-active ? @tr("Active") : @tr("Waiting");
                     state-color: s.state == segment-failed ? Theme.danger : s.state == segment-retrying ? Theme.warning : s.state == segment-active ? Theme.accent : Theme.text-3;
                 }
