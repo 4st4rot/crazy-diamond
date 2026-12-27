@@ -277,7 +277,8 @@ export component DetailsWindow inherits Window {
         // One row per connection, with the byte range the engine gave it. A single connection is
         // already covered by the bar above, so the list only appears when there are several.
         if !root.is-torrent && root.shows-connections && root.segments.length > 1: Card {
-            height: min(root.segments.length * 24px + 36px, 160px);
+            // Room for eight rows: the default connection count, so a normal download does not scroll.
+            height: min(root.segments.length * 24px + 36px, 228px);
             VerticalLayout {
                 padding-top: 4px;
                 spacing: 2px;
@@ -311,7 +312,7 @@ export component DetailsWindow inherits Window {
         }
         Card {
             vertical-stretch: 1;
-            min-height: 120px;
+            min-height: 64px;
             graph-path := Path {
                 x: 8px;
                 y: 8px;
