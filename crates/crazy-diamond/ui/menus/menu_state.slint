@@ -59,10 +59,17 @@ export global MenuState {
         return true;
     }
 
-    public pure function submenu-slot-count() -> int {
-        if (sub == 1) { return categories.length; }
-        if (sub == 2) { return queues.length + (in-queue ? 1 : 0); }
+    // Submenu 1 lists the categories, submenu 2 the queues plus "remove from its queue" when
+    // the row is queued. The keyboard checks this before opening a submenu: an empty panel
+    // would only close again on its own 350 ms later.
+    public pure function submenu-slot-count-for(kind: int) -> int {
+        if (kind == 1) { return categories.length; }
+        if (kind == 2) { return queues.length + (in-queue ? 1 : 0); }
         return 0;
+    }
+
+    public pure function submenu-slot-count() -> int {
+        return submenu-slot-count-for(sub);
     }
 
     public pure function submenu-slot-enabled(index: int) -> bool {

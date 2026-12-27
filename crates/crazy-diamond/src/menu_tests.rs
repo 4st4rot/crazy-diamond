@@ -282,17 +282,68 @@ fn right_opens_the_category_submenu_and_enter_moves_the_row() {
 }
 
 #[test]
-fn empty_submenu_selects_nothing_and_enter_is_a_no_op() {
+fn right_does_not_open_an_empty_category_submenu() {
     let f = Fixture::new();
     f.set_categories(&[]);
     f.open_row_menu();
     f.app.set_menu_active(11);
     f.pump();
     f.key(Key::RightArrow);
-    assert_eq!(f.sub(), 1);
-    assert_eq!(f.sub_active(), -1, "nothing to preselect in an empty submenu");
+    assert_eq!(f.sub(), 0, "Right must not open a submenu that has no entries");
+    assert!(f.app.get_menu_open(), "the menu itself stays open");
+    assert_eq!(f.active(), 11, "the entry keeps the selection");
     f.key(Key::Return);
-    assert!(f.calls().is_empty(), "Enter in an empty submenu does nothing");
+    assert_eq!(f.sub(), 0, "Enter toggles the same submenu and must refuse it too");
+    assert!(f.calls().is_empty(), "nothing is activated");
+    assert!(f.app.get_menu_open(), "and the menu still stays open");
+}
+
+#[test]
+fn right_does_not_open_an_empty_queue_submenu() {
+    let f = Fixture::new();
+    f.set_queues(&[]);
+    f.open_row_menu();
+    f.app.set_menu_active(12);
+    f.pump();
+    f.key(Key::RightArrow);
+    assert_eq!(f.sub(), 0, "an empty queue list offers nothing to open");
+
+    // The row itself being in a queue adds the "remove from the queue" entry, so the
+    // submenu is no longer empty and Right must open it again.
+    f.app.set_menu_in_queue(true);
+    f.pump();
+    f.key(Key::RightArrow);
+    assert_eq!(f.sub(), 2);
+    assert_eq!(f.sub_active(), 0, "the only entry is preselected");
+    f.key(Key::Return);
+    assert_eq!(
+        f.calls(),
+        vec![("row-1".to_string(), RowMenuAction::Queue, "".to_string())],
+        "the entry removes the row from its queue"
+    );
+}
+
+#[test]
+fn enter_opens_a_filled_submenu_but_refuses_an_empty_one() {
+    let f = Fixture::new();
+    f.set_categories(&[]);
+    f.open_row_menu();
+    f.app.set_menu_active(11);
+    f.pump();
+    f.key(Key::Return);
+    assert_eq!(f.sub(), 0, "Enter refuses an empty submenu");
+
+    f.set_categories(&["cat-a"]);
+    f.pump();
+    f.key(Key::Return);
+    assert_eq!(f.sub(), 1, "Enter toggles the filled submenu open");
+    assert_eq!(f.sub_active(), -1, "toggling with Enter does not preselect an entry");
+    // While the submenu is open Enter activates its entry, so leaving is Left/Esc's job.
+    f.key(Key::Return);
+    assert!(f.calls().is_empty(), "Enter with nothing preselected does nothing");
+    f.key(Key::LeftArrow);
+    assert_eq!(f.sub(), 0, "Left closes it again");
+    assert_eq!(f.active(), 11);
 }
 
 #[test]

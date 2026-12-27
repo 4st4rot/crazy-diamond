@@ -614,14 +614,28 @@ export component MainWindow inherits Window {
                     return accept;
                 }
                 if (ev.text == Key.Return || ev.text == Key.Space || ev.text == " ") {
-                    if (MenuState.active >= 0) { root.activate-slot(MenuState.active); }
+                    // Enter toggles a submenu entry just like a click does, but an empty
+                    // submenu is refused rather than opened to close again by itself.
+                    if (MenuState.active == 11 || MenuState.active == 12) {
+                        let kind = MenuState.active == 11 ? 1 : 2;
+                        if (MenuState.sub == kind) {
+                            MenuState.close-submenu();
+                        } else if (MenuState.submenu-slot-count-for(kind) > 0) {
+                            MenuState.open-submenu(kind, false);
+                        }
+                    } else if (MenuState.active >= 0) {
+                        root.activate-slot(MenuState.active);
+                    }
                     return accept;
                 }
                 if (ev.text == Key.RightArrow) {
-                    if (MenuState.active == 11) {
-                        MenuState.open-submenu(1, true);
-                    } else if (MenuState.active == 12) {
-                        MenuState.open-submenu(2, true);
+                    // Right opens the submenu of the active entry; with nothing to list it is
+                    // consumed without changing anything, like Right on the other entries.
+                    if (MenuState.active == 11 || MenuState.active == 12) {
+                        let kind = MenuState.active == 11 ? 1 : 2;
+                        if (MenuState.submenu-slot-count-for(kind) > 0) {
+                            MenuState.open-submenu(kind, true);
+                        }
                     }
                     return accept;
                 }
