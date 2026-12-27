@@ -64,7 +64,7 @@ impl Fixture {
         slint::platform::update_timers_and_animations();
     }
 
-    /// Open the menu of a finished-free download row (slots 0, 2, 3 and 7 disabled).
+    /// Open the menu of a finished-free download row (slots 0, 2, 3 and 4 disabled).
     fn open_row_menu(&self) {
         self.app.set_menu_kind(0);
         self.app.set_menu_key("row-1".into());
@@ -175,13 +175,13 @@ fn down_skips_disabled_entries_and_stops_at_the_end() {
     // Slot 0 (Open) is disabled while the download is unfinished, so the first stop is Reveal.
     f.key(Key::DownArrow);
     assert_eq!(f.active(), 1);
-    // Slots 2 (Extract) and 3 (Tools) are disabled too.
-    f.key(Key::DownArrow);
-    assert_eq!(f.active(), 4);
+    // Slots 2 (Copy file path), 3 (Extract) and 4 (Convert) are disabled too.
     f.key(Key::DownArrow);
     assert_eq!(f.active(), 5);
+    f.key(Key::DownArrow);
+    assert_eq!(f.active(), 6);
     f.key(Key::UpArrow);
-    assert_eq!(f.active(), 4);
+    assert_eq!(f.active(), 5);
     f.key(Key::UpArrow);
     assert_eq!(f.active(), 1);
     // No wrap-around at the top.
@@ -194,7 +194,7 @@ fn home_and_end_land_on_enabled_entries() {
     let f = Fixture::new();
     f.open_row_menu();
     f.key(Key::End);
-    assert_eq!(f.active(), 19, "End must stop at the last enabled entry");
+    assert_eq!(f.active(), 20, "End must stop at the last enabled entry");
     f.key(Key::Home);
     assert_eq!(f.active(), 1, "Home must stop at the first enabled entry");
 }
@@ -204,7 +204,7 @@ fn enter_activates_the_highlighted_entry_and_closes_the_menu() {
     let f = Fixture::new();
     f.open_row_menu();
     f.key(Key::DownArrow); // 1 = Reveal
-    f.key(Key::DownArrow); // 4 = Resume
+    f.key(Key::DownArrow); // 5 = Resume
     f.key(Key::Return);
     assert_eq!(f.calls(), vec![("row-1".to_string(), RowMenuAction::Resume, String::new())]);
     assert!(!f.app.get_menu_open(), "activating an entry closes the menu");
@@ -228,15 +228,15 @@ fn finished_download_enables_open_and_disables_refresh() {
     f.key(Key::DownArrow);
     assert_eq!(f.active(), 0, "Open is enabled once the download is finished");
     f.key(Key::End);
-    assert_eq!(f.active(), 19);
-    // Slot 7 (Refresh URL) is only offered for unfinished downloads.
+    assert_eq!(f.active(), 20);
+    // Slot 8 (Refresh URL) is only offered for unfinished downloads.
     let mut seen = Vec::new();
     f.key(Key::Home);
-    for _ in 0..20 {
+    for _ in 0..21 {
         seen.push(f.active());
         f.key(Key::DownArrow);
     }
-    assert!(!seen.contains(&7), "finished rows have no Refresh URL entry");
+    assert!(!seen.contains(&8), "finished rows have no Refresh URL entry");
 }
 
 #[test]
@@ -262,12 +262,12 @@ fn right_opens_the_category_submenu_and_enter_moves_the_row() {
     let f = Fixture::new();
     f.set_categories(&["cat-a", "cat-b"]);
     f.open_row_menu();
-    // Slot 10 is "Move to category". Walking there from the top passes the enabled
-    // entries 1, 4, 5, 6, 7, 8, 9 and lands on 10 after eight presses.
+    // Slot 11 is "Move to category". Walking there from the top passes the enabled
+    // entries 1, 5, 6, 7, 8, 9 and 10 and lands on 11 after eight presses.
     for _ in 0..8 {
         f.key(Key::DownArrow);
     }
-    assert_eq!(f.active(), 10);
+    assert_eq!(f.active(), 11);
     f.key(Key::RightArrow);
     assert_eq!(f.sub(), 1, "Right opens the category submenu");
     assert_eq!(f.sub_active(), 0, "the first category is preselected");
@@ -286,7 +286,7 @@ fn empty_submenu_selects_nothing_and_enter_is_a_no_op() {
     let f = Fixture::new();
     f.set_categories(&[]);
     f.open_row_menu();
-    f.app.set_menu_active(10);
+    f.app.set_menu_active(11);
     f.pump();
     f.key(Key::RightArrow);
     assert_eq!(f.sub(), 1);
@@ -300,13 +300,13 @@ fn left_leaves_the_submenu_and_escape_closes_it_then_the_menu() {
     let f = Fixture::new();
     f.set_categories(&["cat-a", "cat-b"]);
     f.open_row_menu();
-    f.app.set_menu_active(10);
+    f.app.set_menu_active(11);
     f.pump();
     f.key(Key::RightArrow);
     assert_eq!(f.sub(), 1);
     f.key(Key::LeftArrow);
     assert_eq!(f.sub(), 0, "Left closes the submenu");
-    assert_eq!(f.active(), 10, "Left returns to the entry that owns the submenu");
+    assert_eq!(f.active(), 11, "Left returns to the entry that owns the submenu");
     assert!(f.app.get_menu_open());
 
     f.key(Key::RightArrow);
@@ -347,7 +347,7 @@ fn submenu_closes_after_the_leave_delay_but_stays_while_focused_by_keyboard() {
     let f = Fixture::new();
     f.set_categories(&["cat-a", "cat-b"]);
     f.open_row_menu();
-    f.app.set_menu_active(10);
+    f.app.set_menu_active(11);
     f.pump();
     f.key(Key::RightArrow);
     assert_eq!(f.sub(), 1);
@@ -393,7 +393,7 @@ fn queue_submenu_offers_removing_the_row_from_the_current_queue() {
     // `open_row_menu` resets the row flags: the row can be removed from its queue.
     f.app.set_menu_in_queue(true);
     f.pump();
-    f.app.set_menu_active(11);
+    f.app.set_menu_active(12);
     f.pump();
     f.key(Key::RightArrow);
     assert_eq!(f.sub(), 2);
