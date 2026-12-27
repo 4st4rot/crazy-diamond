@@ -138,12 +138,25 @@ pub fn notify(summary: &str, body: &str) {
     });
 }
 
-/// Bring the main window up (from the tray or a second launch).
+/// Bring the main window up (from the tray or a second launch) and give it focus.
 pub fn show_main() {
     let a = app();
+    let window = a.main.window();
+    let was_open = window.is_visible();
+    if window.is_minimized() {
+        window.set_minimized(false);
+    }
     if let Err(e) = a.main.show() {
         tracing::warn!("show main window: {e}");
     }
+    // A window that was hidden is mapped anew and focused by the compositor; one that was open
+    // already (off screen, or behind others) needs asking for.
+    #[cfg(target_os = "linux")]
+    if was_open {
+        crate::raise::focus_main();
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = was_open;
 }
 
 /// The language changed: rebuild the strings the UI cannot refresh by copying values.

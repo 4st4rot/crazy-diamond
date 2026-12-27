@@ -21,6 +21,8 @@ mod media_tools;
 mod models;
 mod mini;
 mod plugins;
+#[cfg(target_os = "linux")]
+mod raise;
 mod extract;
 mod statistics;
 mod tray;
