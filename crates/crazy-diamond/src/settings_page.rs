@@ -87,6 +87,12 @@ static SECTIONS: &[&[Def]] = &[
         d("general.removeDeletedFiles", "Remove finished downloads whose file is gone", "When you delete the file outside Crazy Diamond.", Bool),
         d("general.removeFinishedAfterDays", "Remove finished downloads after (days, 0 = never)", "Their files stay. Downloads kept with “Keep in list” stay too.", Int(0, 3650, 1)),
         d("appearance.startView", "Open on", "", Choice(&[("all", "All downloads"), ("unfinished", "Unfinished")])),
+        d(
+            "appearance.connectionSpeedColors",
+            "Connection speed colouring",
+            "",
+            Choice(&[("standard", "Standard"), ("relative", "Relative speed")]),
+        ),
         d("appearance.showCategories", "Show categories in the sidebar", "", Bool),
         d(
             "appearance.menuOpacity",

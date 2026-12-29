@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use prism_core::events::{CaptureInfo, VideoCapture};
 use prism_core::manager::{CaptureDecision, NewItem, StartMode, VideoDecision, VideoEntry};
-use prism_core::model::Status;
+use prism_core::model::{ItemKind, SegmentInfo, Status};
+use prism_core::settings::{ConnectionSpeedColors, Settings};
 use prism_core::settings::ConflictAction;
 use serde_json::{Value, json};
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel};
@@ -321,6 +322,107 @@ fn close_details(id: &str) {
     }
 }
 
+// The state of a segment as the details window receives it (`Segment.state` in the Slint model).
+const SEGMENT_IDLE: i32 = 0;
+const SEGMENT_ACTIVE: i32 = 1;
+const SEGMENT_RETRYING: i32 = 2;
+const SEGMENT_FAILED: i32 = 3;
+const SEGMENT_DONE: i32 = 4;
+
+fn segment_state(state: &str) -> i32 {
+    match state {
+        "active" => SEGMENT_ACTIVE,
+        "retrying" => SEGMENT_RETRYING,
+        "failed" => SEGMENT_FAILED,
+        "done" => SEGMENT_DONE,
+        _ => SEGMENT_IDLE,
+    }
+}
+
+/// The byte range of one connection as the details window shows it. `SegmentInfo::end` is
+/// exclusive, so the last byte is `end - 1`; a range open to the end of an unknown file has no
+/// last byte and stops at an ellipsis.
+fn segment_range(start: u64, end: u64) -> String {
+    if end == u64::MAX {
+        format!("{} – …", rows::bytes(start))
+    } else {
+        format!(
+            "{} – {}",
+            rows::bytes(start),
+            rows::bytes(end.saturating_sub(1))
+        )
+    }
+}
+
+/// Relative pace of one connection among the connections of the same download: 0 means it is not
+/// transferring, 1..=4 are quartiles of the rank among the positive speeds. Equal speeds always land
+/// on the same level, and the result does not depend on the order of the rows.
+/// How much of the job's transfer this connection carries: 0 means idle, 1..4 are the shares below
+/// 5%, 15% and 30%. A single working connection stays in the middle band so that an ordinary
+/// download is not painted as the most active one.
+fn speed_level(speed: u64, speeds: &[u64]) -> i32 {
+    if speed == 0 {
+        return 0;
+    }
+    let total: u128 = speeds.iter().map(|v| *v as u128).sum();
+    if total == 0 || speeds.iter().filter(|v| **v > 0).count() < 2 {
+        return 2;
+    }
+    let share = speed as f64 / total as f64;
+    if share < 0.05 {
+        1
+    } else if share < 0.15 {
+        2
+    } else if share < 0.30 {
+        3
+    } else {
+        4
+    }
+}
+
+/// The segment list as the details window draws it: byte ranges become fractions of the file, and
+/// each row keeps the speed and the state of the connection working on it.
+fn segment_rows(segments: &[SegmentInfo], size: Option<u64>) -> Vec<Segment> {
+    // A file without a known size falls back to the last range's end, and an empty one to 1 byte,
+    // so the fractions below never divide by zero.
+    let total = size
+        .or_else(|| segments.iter().map(|s| s.end).max())
+        .filter(|t| *t > 0)
+        .unwrap_or(1) as f32;
+    let rates: Vec<u64> = segments.iter().map(|s| s.speed).filter(|v| *v > 0).collect();
+    segments
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let span = s.end.saturating_sub(s.start).max(1) as f32;
+            Segment {
+                index: i as i32 + 1,
+                range: segment_range(s.start, s.end).into(),
+                start: s.start as f32 / total,
+                span: span / total,
+                done: (s.pos.saturating_sub(s.start) as f32 / span).clamp(0.0, 1.0),
+                active: s.speed > 0,
+                speed: if s.speed > 0 { format!("{}/s", rows::bytes(s.speed)) } else { String::new() }.into(),
+                state: segment_state(&s.state),
+                speed_level: speed_level(s.speed, &rates),
+            }
+        })
+        .collect()
+}
+
+/// Whether the connection bar may be drawn. The engine splits a plain HTTP/FTP download into byte
+/// ranges, one per connection. Media jobs (HLS/DASH and video pages) report fragment indices and
+/// torrents report pieces, so drawing those as connections would be wrong.
+/// Relative colours are opt-in: the window keeps its state colours until the user asks for the
+/// share-based scale.
+fn relative_speed_colors(settings: &Settings) -> bool {
+    matches!(settings.appearance.connection_speed_colors, ConnectionSpeedColors::Relative)
+}
+
+fn shows_connections(kind: ItemKind) -> bool {
+    matches!(kind, ItemKind::Http | ItemKind::Ftp)
+}
+
 fn refresh_details(w: &DetailsWindow, id: &str) {
     let Some(d) = app().core.item_details(id) else {
         return close_details(id);
@@ -345,7 +447,7 @@ fn refresh_details(w: &DetailsWindow, id: &str) {
     w.set_eta_text(p.and_then(|p| p.eta_secs).map(rows::eta).unwrap_or_else(|| "–".into()).into());
     let peers = d.torrent.as_ref().map(|t| t.peers.len());
     let connections = p.map(|p| p.connections).unwrap_or(0);
-    w.set_connections_text(connections_text(peers, connections).into());
+    w.set_connections_text(connections_text(peers, connections, d.segments.len()).into());
     w.set_progress(match (status, p.and_then(|p| p.fraction)) {
         (Status::Completed, _) => 1.0,
         (_, Some(f)) => f as f32,
@@ -357,26 +459,10 @@ fn refresh_details(w: &DetailsWindow, id: &str) {
     w.set_can_pause(can_pause);
     w.set_error(item.error.clone().unwrap_or_default().into());
 
-    // Segments as fractions of the file.
-    let total = size
-        .or_else(|| d.segments.iter().map(|s| s.end).max())
-        .filter(|t| *t > 0)
-        .unwrap_or(1) as f32;
-    let segments: Vec<Segment> = d
-        .segments
-        .iter()
-        .map(|s| {
-            let span = s.end.saturating_sub(s.start).max(1) as f32;
-            Segment {
-                start: s.start as f32 / total,
-                span: span / total,
-                done: (s.pos.saturating_sub(s.start) as f32 / span).clamp(0.0, 1.0),
-                active: s.speed > 0,
-            }
-        })
-        .collect();
-    w.set_segments(ModelRc::from(Rc::new(VecModel::from(segments))));
+    w.set_segments(ModelRc::from(Rc::new(VecModel::from(segment_rows(&d.segments, size)))));
 
+    w.set_shows_connections(shows_connections(item.kind));
+    w.set_relative_speed_colors(relative_speed_colors(&app().core.settings()));
     w.set_is_torrent(d.torrent.is_some());
     if let Some(t) = &d.torrent {
         match &t.pieces {
@@ -386,6 +472,7 @@ fn refresh_details(w: &DetailsWindow, id: &str) {
             }
             None => w.set_pieces_text(i18n::t("Getting the torrent's details…").into()),
         }
+        let peer_rates: Vec<u64> = t.peers.iter().map(|p| p.speed).filter(|v| *v > 0).collect();
         let peers: Vec<crate::PeerRow> = t
             .peers
             .iter()
@@ -394,6 +481,7 @@ fn refresh_details(w: &DetailsWindow, id: &str) {
                 client: p.client.clone().unwrap_or_default().into(),
                 speed: if p.speed > 0 { format!("{}/s", rows::bytes(p.speed)) } else { String::new() }.into(),
                 downloaded: rows::bytes(p.downloaded).into(),
+                speed_level: speed_level(p.speed, &peer_rates),
             })
             .collect();
         w.set_peers(ModelRc::new(VecModel::from(peers)));
@@ -406,9 +494,12 @@ fn refresh_details(w: &DetailsWindow, id: &str) {
 
 /// The details window's connection count: a torrent counts its peers, anything else counts its
 /// open connections. A plain count is a number, not a phrase.
-fn connections_text(peers: Option<usize>, connections: u32) -> String {
+fn connections_text(peers: Option<usize>, connections: u32, total: usize) -> String {
     match peers {
         Some(n) => i18n::tn("{count} peers", n as i64, &[]),
+        // While the details window lists every range, a bare active count reads like a
+        // contradiction ("0 connections" next to eight rows), so show both numbers.
+        None if total > 1 => format!("{connections} / {total}"),
         None => connections.to_string(),
     }
 }
@@ -766,6 +857,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn http_and_ftp_downloads_show_byte_range_connections() {
+        // A plain HTTP/FTP download is split into byte ranges, one per connection.
+        assert!(shows_connections(ItemKind::Http));
+        assert!(shows_connections(ItemKind::Ftp));
+    }
+
+    #[test]
+    fn media_and_torrent_downloads_do_not_show_connections() {
+        // Their "segments" are fragment indices or pieces, not connections, so the bar would lie.
+        assert!(!shows_connections(ItemKind::Hls));
+        assert!(!shows_connections(ItemKind::Dash));
+        assert!(!shows_connections(ItemKind::Video));
+        assert!(!shows_connections(ItemKind::Torrent));
+    }
+
+    #[test]
     fn graph_path() {
         assert_eq!(speed_graph(&[], 1.0).0, "M 0 100 L 100.00 100");
         let (path, max) = speed_graph(&[0, 10], 1.0);
@@ -795,14 +902,14 @@ mod tests {
         assert_eq!(picks[2]["subLabel"], "файлы меньше");
         assert_eq!(picks[5]["label"], "MP3");
         assert_eq!(picks[5]["subLabel"], "320 kbps");
-        assert_eq!(connections_text(Some(5), 5), "5 пиров");
+        assert_eq!(connections_text(Some(5), 5, 5), "5 пиров");
         crate::i18n::apply("en");
         let picks = playlist_choices();
         assert_eq!(picks[0]["label"], "Best available");
         assert_eq!(picks[0]["subLabel"], "Highest resolution per video");
         assert_eq!(picks[1]["subLabel"], "or the closest below");
         assert_eq!(picks[2]["subLabel"], "smaller files");
-        assert_eq!(connections_text(Some(5), 5), "5 peers");
+        assert_eq!(connections_text(Some(5), 5, 5), "5 peers");
     }
 
     /// A torrent's peer count is a phrase and takes the plural forms of the language; a plain
@@ -812,19 +919,19 @@ mod tests {
         let _guard = crate::i18n::test_lock();
         crate::i18n::apply("en");
         // English keeps the plural for one, as the source did: the words are byte-identical.
-        assert_eq!(connections_text(Some(0), 0), "0 peers");
-        assert_eq!(connections_text(Some(1), 1), "1 peers");
-        assert_eq!(connections_text(Some(12), 12), "12 peers");
-        assert_eq!(connections_text(None, 0), "0");
-        assert_eq!(connections_text(None, 4), "4");
+        assert_eq!(connections_text(Some(0), 0, 0), "0 peers");
+        assert_eq!(connections_text(Some(1), 1, 0), "1 peers");
+        assert_eq!(connections_text(Some(12), 12, 0), "12 peers");
+        assert_eq!(connections_text(None, 0, 0), "0");
+        assert_eq!(connections_text(None, 4, 0), "4");
         assert_eq!(pieces_text(3, 10), "3 of 10");
         crate::i18n::apply("ru");
-        assert_eq!(connections_text(Some(0), 0), "0 пиров");
-        assert_eq!(connections_text(Some(1), 1), "1 пир");
-        assert_eq!(connections_text(Some(3), 3), "3 пира");
-        assert_eq!(connections_text(Some(12), 12), "12 пиров");
-        assert_eq!(connections_text(Some(21), 21), "21 пир");
-        assert_eq!(connections_text(None, 4), "4", "a connection count is a number, not a phrase");
+        assert_eq!(connections_text(Some(0), 0, 0), "0 пиров");
+        assert_eq!(connections_text(Some(1), 1, 0), "1 пир");
+        assert_eq!(connections_text(Some(3), 3, 0), "3 пира");
+        assert_eq!(connections_text(Some(12), 12, 0), "12 пиров");
+        assert_eq!(connections_text(Some(21), 21, 0), "21 пир");
+        assert_eq!(connections_text(None, 4, 0), "4", "a connection count is a number, not a phrase");
         assert_eq!(pieces_text(3, 10), "3 из 10");
         crate::i18n::apply("en");
     }
@@ -939,5 +1046,207 @@ mod tests {
         crate::i18n::apply("en");
         let failed = video_view("Clip", None, Some("yt-dlp said no"), &single, Some("v480"));
         assert_eq!(failed.info, "Could not read this video: yt-dlp said no");
+    }
+
+    // ------------------------------------------------------------ details segments
+    use prism_core::model::SegmentInfo;
+
+    fn seg(start: u64, pos: u64, end: u64, speed: u64, state: &str) -> SegmentInfo {
+        SegmentInfo { start, pos, end, speed, state: state.into() }
+    }
+
+    #[test]
+    fn segment_rows_of_an_empty_list_is_empty() {
+        assert!(segment_rows(&[], Some(1000)).is_empty());
+        assert!(segment_rows(&[], None).is_empty());
+    }
+
+    #[test]
+    fn segment_rows_converts_one_range_to_fractions() {
+        let rows = segment_rows(&[seg(0, 250, 500, 1024, "active")], Some(1000));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].start, 0.0);
+        assert_eq!(rows[0].span, 0.5);
+        assert_eq!(rows[0].done, 0.5);
+        assert!(rows[0].active);
+        assert_eq!(rows[0].speed, "1.0 KB/s");
+        assert_eq!(rows[0].state, SEGMENT_ACTIVE);
+    }
+
+    #[test]
+    fn segment_rows_places_several_ranges_side_by_side() {
+        let rows = segment_rows(&[seg(0, 500, 500, 0, "done"), seg(500, 600, 1000, 0, "idle")], Some(1000));
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].start, rows[0].span, rows[0].done), (0.0, 0.5, 1.0));
+        assert_eq!((rows[1].start, rows[1].span, rows[1].done), (0.5, 0.5, 0.2));
+        assert!(!rows[0].active && !rows[1].active);
+        assert_eq!(rows[0].speed, "");
+        assert_eq!((rows[0].state, rows[1].state), (SEGMENT_DONE, SEGMENT_IDLE));
+    }
+
+    #[test]
+    fn segment_rows_keeps_a_zero_range_visible() {
+        let rows = segment_rows(&[seg(10, 10, 10, 0, "idle")], Some(1000));
+        assert_eq!(rows[0].span, 0.001);
+        assert_eq!(rows[0].done, 0.0);
+    }
+
+    #[test]
+    fn segment_rows_maps_every_state() {
+        let rows = segment_rows(
+            &[
+                seg(0, 0, 100, 0, "idle"),
+                seg(100, 50, 200, 10, "active"),
+                seg(200, 200, 300, 0, "retrying"),
+                seg(300, 300, 400, 0, "failed"),
+                seg(400, 500, 500, 0, "done"),
+            ],
+            Some(500),
+        );
+        let states: Vec<i32> = rows.iter().map(|r| r.state).collect();
+        assert_eq!(states, vec![SEGMENT_IDLE, SEGMENT_ACTIVE, SEGMENT_RETRYING, SEGMENT_FAILED, SEGMENT_DONE]);
+        assert_eq!(rows.iter().filter(|r| r.active).count(), 1);
+        assert_eq!(rows[4].done, 1.0);
+    }
+
+    #[test]
+    fn segment_rows_falls_back_to_the_last_end_without_a_size() {
+        let rows = segment_rows(&[seg(0, 400, 400, 0, "done"), seg(400, 600, 800, 0, "idle")], None);
+        assert_eq!((rows[0].start, rows[0].span, rows[0].done), (0.0, 0.5, 1.0));
+        assert_eq!((rows[1].start, rows[1].span, rows[1].done), (0.5, 0.5, 0.5));
+    }
+
+    #[test]
+    fn segment_rows_survives_an_unknown_size() {
+        let rows = segment_rows(&[seg(0, 0, u64::MAX, 0, "active")], None);
+        assert!(rows[0].start.is_finite() && rows[0].span.is_finite() && rows[0].done.is_finite());
+        assert!((0.0..=1.0).contains(&rows[0].start));
+        assert!((0.0..=1.0).contains(&rows[0].span));
+        assert_eq!(rows[0].done, 0.0);
+    }
+
+    #[test]
+    fn segment_rows_of_a_zero_sized_file_does_not_divide_by_zero() {
+        let rows = segment_rows(&[seg(0, 0, 0, 0, "idle")], Some(0));
+        assert!(rows[0].start.is_finite() && rows[0].span.is_finite() && rows[0].done.is_finite());
+        assert_eq!(rows[0].span, 1.0);
+    }
+
+    #[test]
+    fn segment_ranges_show_the_exclusive_end_as_the_last_byte() {
+        // `end` is exclusive, so the range ends at `end - 1`: the first 4 MiB are `0 – 4194303`.
+        assert_eq!(segment_range(0, 4 * 1024 * 1024), "0 B – 4.0 MB");
+        assert_eq!(
+            segment_range(4 * 1024 * 1024, 8 * 1024 * 1024),
+            "4.0 MB – 8.0 MB"
+        );
+    }
+
+    #[test]
+    fn segment_ranges_keep_an_unknown_end_open() {
+        // A range that runs to the end of an unknown file has no last byte to show.
+        assert_eq!(segment_range(1024, u64::MAX), "1.0 KB – …");
+    }
+
+    #[test]
+    fn segment_rows_number_the_connections_and_keep_their_ranges() {
+        let rows = segment_rows(
+            &[
+                seg(0, 1024, 4 * 1024 * 1024, 900, "active"),
+                seg(4 * 1024 * 1024, 4 * 1024 * 1024, 8 * 1024 * 1024, 0, "idle"),
+            ],
+            Some(8 * 1024 * 1024),
+        );
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].index, 1);
+        assert_eq!(rows[1].index, 2);
+        assert_eq!(rows[0].range, "0 B – 4.0 MB");
+        assert_eq!(rows[1].range, "4.0 MB – 8.0 MB");
+        assert_eq!(rows[0].speed, "900 B/s");
+        assert_eq!(rows[1].speed, "");
+    }
+
+    #[test]
+    fn connections_counter_reads_active_over_total() {
+        assert_eq!(connections_text(None, 8, 8), "8 / 8");
+        assert_eq!(connections_text(None, 0, 8), "0 / 8");
+        assert_eq!(connections_text(None, 3, 8), "3 / 8");
+        // A single connection has nothing to compare with, and no list to explain.
+        assert_eq!(connections_text(None, 1, 1), "1");
+        assert_eq!(connections_text(None, 0, 0), "0");
+    }
+
+    #[test]
+    fn speed_levels_split_the_job_speed_between_the_connections() {
+        // 100/200/300/400 of 1000 is 10 %, 20 %, 30 % and 40 % of the job.
+        let speeds = [100, 200, 300, 400];
+        assert_eq!(speed_level(100, &speeds), 2);
+        assert_eq!(speed_level(200, &speeds), 3);
+        assert_eq!(speed_level(300, &speeds), 4);
+        assert_eq!(speed_level(400, &speeds), 4);
+        // The order of the rows must not matter.
+        let shuffled = [300, 100, 400, 200];
+        assert_eq!(speed_level(100, &shuffled), 2);
+        assert_eq!(speed_level(400, &shuffled), 4);
+    }
+
+    #[test]
+    fn speed_levels_put_the_thresholds_on_the_higher_band() {
+        // Exactly 5 %, 15 % and 30 % of the job belong to the band above the threshold.
+        assert_eq!(speed_level(1, &[1, 19]), 2, "5 % of 1000");
+        assert_eq!(speed_level(3, &[3, 17]), 3, "15 % of 20");
+        assert_eq!(speed_level(3, &[3, 7]), 4, "30 % of 10");
+        // Just below each threshold stays in the lower band.
+        assert_eq!(speed_level(4, &[4, 96]), 1, "4 % of 20");
+        assert_eq!(speed_level(14, &[14, 86]), 2, "14 % of 20");
+        assert_eq!(speed_level(29, &[29, 71]), 3, "29 % of 20");
+    }
+
+    #[test]
+    fn speed_levels_keep_even_speeds_and_lone_connections_middle() {
+        // Three equal connections are a third of the job each, so all of them are the top band.
+        let speeds = [500, 500, 500];
+        for speed in speeds {
+            assert_eq!(speed_level(speed, &speeds), 4);
+        }
+        // A single working connection has nothing to compare with and stays average.
+        assert_eq!(speed_level(500, &[500]), 2);
+    }
+
+    #[test]
+    fn speed_levels_treat_a_stalled_connection_as_no_transfer() {
+        assert_eq!(speed_level(0, &[0, 1000]), 0);
+        assert_eq!(speed_level(0, &[]), 0);
+        assert_eq!(speed_level(1000, &[]), 2);
+        // The total must not overflow with extreme rates.
+        assert_eq!(speed_level(u64::MAX, &[1, u64::MAX]), 4);
+        assert_eq!(speed_level(1, &[1, u64::MAX]), 1);
+    }
+
+    #[test]
+    fn segment_rows_carry_the_relative_level_of_each_connection() {
+        let segments = [
+            seg(0, 0, 4 * 1024 * 1024, 100, "active"),
+            seg(4 * 1024 * 1024, 0, 8 * 1024 * 1024, 1000, "active"),
+            seg(8 * 1024 * 1024, 0, 12 * 1024 * 1024, 0, "idle"),
+        ];
+        let rows = segment_rows(&segments, Some(12 * 1024 * 1024));
+        assert_eq!(rows[0].speed_level, 2, "100 B/s of 1100 B/s is 9 %");
+        assert_eq!(rows[1].speed_level, 4);
+        assert_eq!(rows[2].speed_level, 0, "an idle connection transfers nothing");
+    }
+
+    #[test]
+    fn connection_speed_colours_default_to_standard_and_survive_a_reload() {
+        let standard = Settings::default();
+        assert!(!relative_speed_colors(&standard), "the window keeps state colours by default");
+        let json = serde_json::to_string(&standard).unwrap();
+        assert!(json.contains("\"connectionSpeedColors\":\"standard\""), "{json}");
+        let again: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(again.appearance.connection_speed_colors, ConnectionSpeedColors::Standard);
+
+        let relative: Settings =
+            serde_json::from_str(&json.replace("\"standard\"", "\"relative\"")).unwrap();
+        assert!(relative_speed_colors(&relative), "the stored choice switches the scale on");
     }
 }

@@ -1,0 +1,341 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, PButton, PProgress, Card, Caption } from "../theme.slint";
+
+// One connection's part of the file, as fractions of the whole file.
+export struct Segment {
+    // 1-based number of the connection working on this range.
+    index: int,
+    // Byte range of the connection as formatted text, e.g. "0 B – 4.0 MB".
+    range: string,
+    start: float,
+    span: float,
+    done: float,
+    active: bool,
+    // Formatted speed of the connection working on it; empty when it is not transferring.
+    speed: string,
+    // 0 idle, 1 active, 2 retrying, 3 failed, 4 done — the drawing stays a plain bool for now.
+    state: int,
+    // Relative pace among the connections of the same download: 0 no transfer, 1..4 quartiles.
+    speed-level: int,
+}
+
+component Stat inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> mono: true;
+    spacing: 2px;
+    Caption { text: root.label; }
+    Text { text: root.value; font-family: root.mono ? Theme.mono-font : Theme.ui-font; color: Theme.text; font-size: Theme.text-lg; font-weight: 700; }
+}
+
+// One connection of an HTTP/FTP download: its number, byte range, progress, speed and state.
+component ConnectionRow inherits Rectangle {
+    in property <int> index: 0;
+    in property <string> range-text: "";
+    in property <float> progress: 0;
+    in property <string> speed-text: "";
+    in property <brush> tint: Theme.accent;
+    in property <string> state-text: "";
+    in property <brush> state-color: Theme.text-3;
+    height: 24px;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Text {
+            text: "#\{root.index}";
+            color: Theme.text-3;
+            font-family: Theme.mono-font;
+            font-size: Theme.text-sm;
+            width: 32px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.range-text;
+            color: Theme.text-2;
+            font-family: Theme.mono-font;
+            font-size: Theme.text-sm;
+            width: 148px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        // A Rectangle has no vertical alignment of its own, so the layout centers the bar.
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.sunken;
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    height: parent.height;
+                    width: parent.width * root.progress;
+                    border-radius: 3px;
+                    background: root.tint;
+                    animate width { duration: 400ms; }
+                }
+            }
+        }
+        Text {
+            text: root.speed-text;
+            color: Theme.text-3;
+            font-family: Theme.mono-font;
+            font-size: Theme.text-sm;
+            width: 84px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.state-text;
+            color: root.state-color;
+            font-size: Theme.text-sm;
+            width: 72px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export struct PeerRow {
+    address: string,
+    client: string,
+    speed: string,
+    downloaded: string,
+    // Relative pace among the peers of the same torrent: 0 no transfer, 1..4 quartiles.
+    speed-level: int,
+}
+
+export component DetailsWindow inherits Window {
+    default-font-family: Theme.ui-font;
+    title: @tr("Details · Crazy Diamond");
+    icon: @image-url("../icon.svg");
+    preferred-width: 640px;
+    preferred-height: 520px;
+    background: Theme.base;
+    default-font-size: 13px;
+
+    in property <string> name;
+    in property <string> url;
+    in property <string> folder;
+    in property <string> status;
+    in property <string> size-text;
+    in property <string> speed-text;
+    in property <string> eta-text;
+    in property <string> connections-text;
+    in property <float> progress;
+    in property <int> tone;
+    in property <[Segment]> segments;
+    // Torrents: the piece map (0–1 per cell) and the connected peers.
+    in property <bool> is-torrent;
+    // True only for plain HTTP/FTP downloads, whose segments are byte ranges, one per connection.
+    in property <bool> shows-connections: true;
+    /// Colour a working connection by its share of the download's speed instead of its state.
+    in property <bool> relative-speed-colors: false;
+    in property <[float]> pieces;
+    in property <string> pieces-text;
+    in property <[PeerRow]> peers;
+    // SVG path of the speed graph in a 100 x 100 box, and the graph's top value.
+    in property <string> graph;
+    in property <string> graph-max;
+    // Width / height of the graph area, so the path can fill it (Path keeps its aspect ratio).
+    out property <float> graph-aspect: graph-path.width / max(graph-path.height, 1px);
+    in property <bool> can-start;
+    in property <bool> can-pause;
+    in property <string> error;
+
+    callback start();
+    callback pause();
+    callback open-folder();
+    callback close();
+
+    // The segment states as the Rust side numbers them (`Segment.state`, see `windows.rs`).
+    private property <int> segment-idle: 0;
+    private property <int> segment-active: 1;
+    private property <int> segment-retrying: 2;
+    private property <int> segment-failed: 3;
+    private property <int> segment-done: 4;
+
+    // The downloaded part of a segment, coloured by its state.
+    pure function segment-fill(state: int) -> brush {
+        if (state == segment-done) { return Theme.accent-solid; }
+        if (state == segment-failed) { return Theme.danger; }
+        if (state == segment-retrying) { return Theme.warning; }
+        if (state == segment-idle) { return Theme.text-disabled; }
+        return Theme.accent;
+    }
+
+    // Relative pace palette: grey means no transfer, the rest are quartiles of the rank among the
+    // active connections of the same download (connections) or torrent (peers).
+    pure function speed-color(level: int) -> brush {
+        if (level == 1) { return #5689D8; }
+        if (level == 2) { return #42B8C5; }
+        if (level == 3) { return #E5B83E; }
+        if (level == 4) { return #F28C28; }
+        return #747986;
+    }
+
+    // The outline is the second cue besides colour: its thickness and presence tell a waiting
+    // segment (thin) from a retrying or failed one (thick) even where the colour is hard to read.
+    pure function segment-border-width(state: int) -> length {
+        if (state == segment-retrying || state == segment-failed) { return 2px; }
+        if (state == segment-idle) { return 1px; }
+        return 0px;
+    }
+
+    pure function segment-border(state: int) -> brush {
+        if (state == segment-retrying) { return Theme.warning; }
+        if (state == segment-failed) { return Theme.danger; }
+        return Theme.border-subtle;
+    }
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        Text { text: root.name; color: Theme.text; font-size: Theme.text-lg; font-weight: 700; overflow: elide; }
+        Text { text: root.url; color: Theme.text-3; font-size: Theme.text-sm; overflow: elide; }
+
+        HorizontalLayout {
+            spacing: 24px;
+            Stat { label: @tr("STATUS"); value: root.status; mono: false; }
+            Stat { label: @tr("DOWNLOADED"); value: root.size-text; }
+            Stat { label: @tr("SPEED"); value: root.speed-text; }
+            Stat { label: @tr("TIME LEFT"); value: root.eta-text; }
+            Stat { label: @tr("CONNECTIONS"); value: root.connections-text; }
+        }
+        PProgress { value: root.progress; tone: root.tone; height: 6px; }
+        if root.error != "": Text { text: root.error; color: Theme.danger; wrap: word-wrap; }
+
+        if root.is-torrent: HorizontalLayout {
+            Caption { text: @tr("PIECES"); horizontal-stretch: 1; }
+            Caption { text: root.pieces-text; font-family: Theme.mono-font; }
+        }
+        if root.is-torrent: Rectangle {
+            height: 22px;
+            border-radius: 4px;
+            background: Theme.sunken;
+            clip: true;
+            for v[i] in root.pieces: Rectangle {
+                x: parent.width * i / root.pieces.length;
+                width: max(1px, parent.width / root.pieces.length);
+                height: parent.height;
+                background: Theme.accent;
+                opacity: v;
+            }
+        }
+        if root.is-torrent: Caption { text: @tr("PEERS ({})", root.peers.length); }
+        if root.is-torrent: Card {
+            height: 120px;
+            ListView {
+                for p in root.peers: HorizontalLayout {
+                    height: 24px;
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 10px;
+                    Text { text: p.address; color: Theme.text-2; font-family: Theme.mono-font; font-size: Theme.text-sm; width: 200px; overflow: elide; vertical-alignment: center; }
+                    Text { text: p.client; color: Theme.text-3; font-size: Theme.text-sm; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+                    Text { text: p.downloaded; color: Theme.text-3; font-family: Theme.mono-font; font-size: Theme.text-sm; vertical-alignment: center; }
+                    Text { text: p.speed; color: root.relative-speed-colors ? (p.speed-level > 0 ? speed-color(p.speed-level) : Theme.text-3) : Theme.accent; font-family: Theme.mono-font; font-size: Theme.text-sm; width: 90px; horizontal-alignment: right; vertical-alignment: center; }
+                }
+            }
+        }
+        if !root.is-torrent && root.shows-connections: HorizontalLayout {
+            spacing: 6px;
+            Caption { text: @tr("CONNECTIONS"); horizontal-stretch: 1; }
+        }
+        if !root.is-torrent && root.shows-connections: Rectangle {
+            height: 22px;
+            border-radius: 4px;
+            background: Theme.sunken;
+            clip: true;
+            for s in root.segments: Rectangle {
+                x: parent.width * s.start;
+                y: 0;
+                width: max(1px, parent.width * s.span - 1px);
+                height: parent.height;
+                background: Theme.overlay;
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    height: parent.height;
+                    width: parent.width * s.done;
+                    background: root.relative-speed-colors && s.state == segment-active ? speed-color(s.speed-level) : segment-fill(s.state);
+                    animate width { duration: 400ms; }
+                }
+                // Drawn over the progress, so the outline stays visible when a segment is full.
+                Rectangle {
+                    background: transparent;
+                    border-width: segment-border-width(s.state);
+                    border-color: segment-border(s.state);
+                    border-radius: 2px;
+                }
+            }
+        }
+
+        // One row per connection, with the byte range the engine gave it. A single connection is
+        // already covered by the bar above, so the list only appears when there are several.
+        if !root.is-torrent && root.shows-connections && root.segments.length > 1: Card {
+            // Room for eight rows: the default connection count, so a normal download does not scroll.
+            height: min(root.segments.length * 24px + 36px, 228px);
+            VerticalLayout {
+                padding-top: 4px;
+                spacing: 2px;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 10px;
+                    Text { text: "#"; width: 32px; color: Theme.text-3; font-size: Theme.text-xs; font-weight: 700; vertical-alignment: center; }
+                    Text { text: @tr("Range"); width: 148px; color: Theme.text-3; font-size: Theme.text-xs; font-weight: 700; vertical-alignment: center; }
+                    Text { text: @tr("Progress"); horizontal-stretch: 1; color: Theme.text-3; font-size: Theme.text-xs; font-weight: 700; vertical-alignment: center; }
+                    Text { text: @tr("Speed"); width: 84px; color: Theme.text-3; font-size: Theme.text-xs; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; }
+                    Text { text: @tr("State"); width: 72px; color: Theme.text-3; font-size: Theme.text-xs; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; }
+                }
+                ListView {
+                for s in root.segments: ConnectionRow {
+                    index: s.index;
+                    range-text: s.range;
+                    progress: s.done;
+                    speed-text: s.speed;
+                    tint: root.relative-speed-colors && s.state == segment-active ? speed-color(s.speed-level) : segment-fill(s.state);
+                    state-text: s.state == segment-done ? @tr("Done") : s.state == segment-failed ? @tr("Failed") : s.state == segment-retrying ? @tr("Retrying") : s.state == segment-active ? @tr("Active") : @tr("Waiting");
+                    state-color: s.state == segment-failed ? Theme.danger : s.state == segment-retrying ? Theme.warning : s.state == segment-active ? Theme.accent : Theme.text-3;
+                }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            Caption { text: @tr("SPEED"); horizontal-stretch: 1; }
+            Caption { text: root.graph-max; font-family: Theme.mono-font; }
+        }
+        Card {
+            vertical-stretch: 1;
+            min-height: 64px;
+            graph-path := Path {
+                x: 8px;
+                y: 8px;
+                width: parent.width - 16px;
+                height: parent.height - 16px;
+                viewbox-x: 0;
+                viewbox-y: 0;
+                viewbox-width: 100 * root.graph-aspect;
+                viewbox-height: 100;
+                commands: root.graph;
+                stroke: Theme.accent;
+                stroke-width: 2px;
+            }
+        }
+        Text { text: @tr("Saved in {}", root.folder); color: Theme.text-3; font-size: Theme.text-sm; overflow: elide; }
+
+        HorizontalLayout {
+            alignment: LayoutAlignment.end;
+            spacing: 8px;
+            PButton { text: @tr("Open folder"); clicked => { root.open-folder(); } }
+            if root.can-start: PButton { text: @tr("Resume"); primary: true; clicked => { root.start(); } }
+            if root.can-pause: PButton { text: @tr("Pause"); clicked => { root.pause(); } }
+            PButton { text: @tr("Close"); clicked => { root.close(); } }
+        }
+    }
+}
