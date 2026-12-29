@@ -15,8 +15,8 @@ Plasma and other Linux desktops; on Windows it uses Slint's own renderer, so no 
 **Crazy Diamond is ready for your everyday downloads.** Paste a link and watch it fly, or let your browser
 hand files over for you. Here is what you get:
 
-- **Fast, dependable downloads.** Up to 32 connections per file, pause and resume, live speed graphs, and
-  downloads that pick up where they left off.
+- **Fast, dependable downloads.** Up to 32 connections per file, pause and resume, live speed graphs, a
+  details window that lists every connection with its speed, and downloads that pick up where they left off.
 - **Video and music.** Choose the quality you want, grab whole playlists, or save just the audio (yt-dlp).
 - **Torrents.** Pick the files you want before you start, then watch pieces and peers live.
 - **Site plugins.** Paste a folder, album, release or short link and get the files behind it; paste a
