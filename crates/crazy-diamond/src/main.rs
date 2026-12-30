@@ -73,8 +73,9 @@ fn main() -> Result<()> {
     state.list.reset(&boot.items);
     state.main.set_rows(ModelRc::from(state.list.model()));
     state.main.set_side_status(ModelRc::from(state.list.side_status.clone()));
-    state.main.set_side_categories(ModelRc::from(state.list.side_categories.clone()));
-    state.main.set_side_queues(ModelRc::from(state.list.side_queues.clone()));
+    let menu = state.main.global::<MenuState>();
+    menu.set_categories(ModelRc::from(state.list.side_categories.clone()));
+    menu.set_queues(ModelRc::from(state.list.side_queues.clone()));
     state.main.set_queues(ModelRc::from(state.queues.clone()));
     pages::load_queues(&boot.queues);
     settings_page::wire(&state.main);

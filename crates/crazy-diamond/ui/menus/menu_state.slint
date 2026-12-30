@@ -1,8 +1,6 @@
 // Model of the in-window right-click menus (row, category and queue): what is open, which
-// entries are selectable and where the keyboard highlight sits.
-//
-// The window keeps thin properties bound to this global, so the Rust side and the tests keep
-// their existing API while the panels and the keyboard code can live in their own files.
+// entries are selectable and where the keyboard highlight sits. The global is exported from
+// main.slint so the Rust side and the tests use it directly without window-level mirrors.
 
 import { SideItem } from "../items.slint";
 

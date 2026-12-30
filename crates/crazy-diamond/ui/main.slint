@@ -27,7 +27,7 @@ import { ModelWindow } from "model.slint";
 import { MiniWindow } from "mini.slint";
 import { PluginsWindow, CaptchaWindow, PluginRow, AccountRow } from "plugins.slint";
 
-export { Theme, CaptureWindow, ZipRow, DetailsWindow, Segment, PeerRow, VideoWindow, VideoChoice, BatchWindow, TorrentWindow, PickRow, CompleteWindow, JobRow, ModelWindow, MiniWindow, PluginsWindow, CaptchaWindow, PluginRow, AccountRow }
+export { Theme, MenuState, CaptureWindow, ZipRow, DetailsWindow, Segment, PeerRow, VideoWindow, VideoChoice, BatchWindow, TorrentWindow, PickRow, CompleteWindow, JobRow, ModelWindow, MiniWindow, PluginsWindow, CaptchaWindow, PluginRow, AccountRow }
 
 // The data shapes are defined in items.slint and re-exported here: the Rust side imports them
 // from the generated module of this file.
@@ -65,32 +65,9 @@ export component MainWindow inherits Window {
     in property <int> s-speed-limit-kb;
     in property <bool> s-limiter-on;
     in property <bool> show-categories: true;
-    // Custom right-click menu: kind 0 = download row, 1 = category, 2 = queue. The menu model
-    // lives in menus/menu_state.slint; the properties stay on the window because the Rust side
-    // sets and reads them, and they mirror the global one to one.
+    // Custom right-click menu opacity; the rest of the menu model lives in
+    // menus/menu_state.slint and is exported directly to Rust and the tests.
     in property <float> menu-opacity: 0.85;
-    in-out property <[SideItem]> side-categories <=> MenuState.categories;
-    in-out property <[SideItem]> side-queues <=> MenuState.queues;
-    in-out property <bool> menu-open <=> MenuState.open;
-    in-out property <int> menu-kind <=> MenuState.kind;
-    in-out property <string> menu-key <=> MenuState.key;
-    in-out property <bool> menu-trashed <=> MenuState.trashed;
-    in-out property <bool> menu-done <=> MenuState.done;
-    in-out property <bool> menu-archive <=> MenuState.archive;
-    in-out property <bool> menu-in-queue <=> MenuState.in-queue;
-    in-out property <bool> menu-pinned <=> MenuState.pinned;
-    in-out property <bool> menu-builtin <=> MenuState.builtin;
-    in-out property <bool> menu-running <=> MenuState.running;
-    in-out property <length> menu-x <=> MenuState.x;
-    in-out property <length> menu-y <=> MenuState.y;
-    in-out property <int> menu-sub <=> MenuState.sub;
-    // Hovered submenu entry: 0 none, 1 categories, 2 queues. `menu-anchor-y` is that entry's
-    // window y, so its submenu opens beside the entry, not at the top of the panel.
-    in-out property <int> menu-hover <=> MenuState.hover;
-    in-out property <length> menu-anchor-y <=> MenuState.anchor-y;
-    // Keyboard selection: slot in the main panel and index in the open submenu, -1 = none.
-    in-out property <int> menu-active <=> MenuState.active;
-    in-out property <int> menu-sub-active <=> MenuState.sub-active;
     in property <[string]> settings-sections;
     in property <[SettingField]> settings-fields;
     in-out property <int> settings-section;

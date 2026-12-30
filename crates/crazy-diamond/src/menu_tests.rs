@@ -15,7 +15,11 @@ use std::time::Duration;
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use crate::{MainWindow, RowMenuAction, SideItem, SideMenuAction};
+use crate::{MainWindow, MenuState, RowMenuAction, SideItem, SideMenuAction};
+
+fn menu(app: &MainWindow) -> MenuState<'_> {
+    app.global::<MenuState>()
+}
 
 type RowCalls = Rc<RefCell<Vec<(String, RowMenuAction, String)>>>;
 type SideCalls = Rc<RefCell<Vec<(SideMenuAction, String)>>>;
@@ -56,7 +60,7 @@ impl Fixture {
             "MainWindow::menu-keys",
         )
         .count();
-        if self.app.get_menu_open() {
+        if menu(&self.app).get_open() {
             // The traversal is what makes the scope exist and take the focus; a missing id
             // here means the keys would be dropped silently.
             assert_eq!(scopes, 1, "the menu focus scope must exist while the menu is open");
@@ -66,40 +70,40 @@ impl Fixture {
 
     /// Open the menu of a finished-free download row (slots 0, 2, 3 and 4 disabled).
     fn open_row_menu(&self) {
-        self.app.set_menu_kind(0);
-        self.app.set_menu_key("row-1".into());
-        self.app.set_menu_trashed(false);
-        self.app.set_menu_done(false);
-        self.app.set_menu_archive(false);
-        self.app.set_menu_in_queue(false);
-        self.app.set_menu_open(true);
+        menu(&self.app).set_kind(0);
+        menu(&self.app).set_key("row-1".into());
+        menu(&self.app).set_trashed(false);
+        menu(&self.app).set_done(false);
+        menu(&self.app).set_archive(false);
+        menu(&self.app).set_in_queue(false);
+        menu(&self.app).set_open(true);
         self.pump();
     }
 
     fn open_category_menu(&self, builtin: bool) {
-        self.app.set_menu_kind(1);
-        self.app.set_menu_key("cat-1".into());
-        self.app.set_menu_builtin(builtin);
-        self.app.set_menu_open(true);
+        menu(&self.app).set_kind(1);
+        menu(&self.app).set_key("cat-1".into());
+        menu(&self.app).set_builtin(builtin);
+        menu(&self.app).set_open(true);
         self.pump();
     }
 
     fn open_queue_menu(&self, running: bool) {
-        self.app.set_menu_kind(2);
-        self.app.set_menu_key("queue-1".into());
-        self.app.set_menu_running(running);
-        self.app.set_menu_open(true);
+        menu(&self.app).set_kind(2);
+        menu(&self.app).set_key("queue-1".into());
+        menu(&self.app).set_running(running);
+        menu(&self.app).set_open(true);
         self.pump();
     }
 
     fn set_categories(&self, keys: &[&str]) {
         let items: Vec<SideItem> = keys.iter().map(|key| side_item(key)).collect();
-        self.app.set_side_categories(ModelRc::new(VecModel::from(items)));
+        menu(&self.app).set_categories(ModelRc::new(VecModel::from(items)));
     }
 
     fn set_queues(&self, keys: &[&str]) {
         let items: Vec<SideItem> = keys.iter().map(|key| side_item(key)).collect();
-        self.app.set_side_queues(ModelRc::new(VecModel::from(items)));
+        menu(&self.app).set_queues(ModelRc::new(VecModel::from(items)));
     }
 
     fn key(&self, key: Key) {
@@ -118,15 +122,15 @@ impl Fixture {
     }
 
     fn active(&self) -> i32 {
-        self.app.get_menu_active()
+        menu(&self.app).get_active()
     }
 
     fn sub(&self) -> i32 {
-        self.app.get_menu_sub()
+        menu(&self.app).get_sub()
     }
 
     fn sub_active(&self) -> i32 {
-        self.app.get_menu_sub_active()
+        menu(&self.app).get_sub_active()
     }
 
     fn calls(&self) -> Vec<(String, RowMenuAction, String)> {
@@ -163,7 +167,7 @@ fn side_item(key: &str) -> SideItem {
 #[test]
 fn menu_starts_closed_without_selection() {
     let f = Fixture::new();
-    assert!(!f.app.get_menu_open());
+    assert!(!menu(&f.app).get_open());
     assert_eq!(f.active(), -1);
     assert_eq!(f.sub(), 0);
 }
@@ -207,7 +211,7 @@ fn enter_activates_the_highlighted_entry_and_closes_the_menu() {
     f.key(Key::DownArrow); // 5 = Resume
     f.key(Key::Return);
     assert_eq!(f.calls(), vec![("row-1".to_string(), RowMenuAction::Resume, String::new())]);
-    assert!(!f.app.get_menu_open(), "activating an entry closes the menu");
+    assert!(!menu(&f.app).get_open(), "activating an entry closes the menu");
 }
 
 #[test]
@@ -223,7 +227,7 @@ fn space_activates_like_enter() {
 fn finished_download_enables_open_and_disables_refresh() {
     let f = Fixture::new();
     f.open_row_menu();
-    f.app.set_menu_done(true);
+    menu(&f.app).set_done(true);
     f.pump();
     f.key(Key::DownArrow);
     assert_eq!(f.active(), 0, "Open is enabled once the download is finished");
@@ -244,7 +248,7 @@ fn trashed_row_offers_only_restore_and_delete_permanently() {
     let f = Fixture::new();
     f.open_row_menu();
     // `open_row_menu` resets the row flags, so mark the row as trashed afterwards.
-    f.app.set_menu_trashed(true);
+    menu(&f.app).set_trashed(true);
     f.pump();
     f.key(Key::DownArrow);
     assert_eq!(f.active(), 0);
@@ -278,7 +282,7 @@ fn right_opens_the_category_submenu_and_enter_moves_the_row() {
         f.calls(),
         vec![("row-1".to_string(), RowMenuAction::Category, "cat-b".to_string())]
     );
-    assert!(!f.app.get_menu_open());
+    assert!(!menu(&f.app).get_open());
 }
 
 #[test]
@@ -286,16 +290,16 @@ fn right_does_not_open_an_empty_category_submenu() {
     let f = Fixture::new();
     f.set_categories(&[]);
     f.open_row_menu();
-    f.app.set_menu_active(11);
+    menu(&f.app).set_active(11);
     f.pump();
     f.key(Key::RightArrow);
     assert_eq!(f.sub(), 0, "Right must not open a submenu that has no entries");
-    assert!(f.app.get_menu_open(), "the menu itself stays open");
+    assert!(menu(&f.app).get_open(), "the menu itself stays open");
     assert_eq!(f.active(), 11, "the entry keeps the selection");
     f.key(Key::Return);
     assert_eq!(f.sub(), 0, "Enter toggles the same submenu and must refuse it too");
     assert!(f.calls().is_empty(), "nothing is activated");
-    assert!(f.app.get_menu_open(), "and the menu still stays open");
+    assert!(menu(&f.app).get_open(), "and the menu still stays open");
 }
 
 #[test]
@@ -303,14 +307,14 @@ fn right_does_not_open_an_empty_queue_submenu() {
     let f = Fixture::new();
     f.set_queues(&[]);
     f.open_row_menu();
-    f.app.set_menu_active(12);
+    menu(&f.app).set_active(12);
     f.pump();
     f.key(Key::RightArrow);
     assert_eq!(f.sub(), 0, "an empty queue list offers nothing to open");
 
     // The row itself being in a queue adds the "remove from the queue" entry, so the
     // submenu is no longer empty and Right must open it again.
-    f.app.set_menu_in_queue(true);
+    menu(&f.app).set_in_queue(true);
     f.pump();
     f.key(Key::RightArrow);
     assert_eq!(f.sub(), 2);
@@ -328,7 +332,7 @@ fn enter_opens_a_filled_submenu_but_refuses_an_empty_one() {
     let f = Fixture::new();
     f.set_categories(&[]);
     f.open_row_menu();
-    f.app.set_menu_active(11);
+    menu(&f.app).set_active(11);
     f.pump();
     f.key(Key::Return);
     assert_eq!(f.sub(), 0, "Enter refuses an empty submenu");
@@ -351,22 +355,22 @@ fn left_leaves_the_submenu_and_escape_closes_it_then_the_menu() {
     let f = Fixture::new();
     f.set_categories(&["cat-a", "cat-b"]);
     f.open_row_menu();
-    f.app.set_menu_active(11);
+    menu(&f.app).set_active(11);
     f.pump();
     f.key(Key::RightArrow);
     assert_eq!(f.sub(), 1);
     f.key(Key::LeftArrow);
     assert_eq!(f.sub(), 0, "Left closes the submenu");
     assert_eq!(f.active(), 11, "Left returns to the entry that owns the submenu");
-    assert!(f.app.get_menu_open());
+    assert!(menu(&f.app).get_open());
 
     f.key(Key::RightArrow);
     assert_eq!(f.sub(), 1);
     f.key(Key::Escape);
     assert_eq!(f.sub(), 0, "the first Escape only closes the submenu");
-    assert!(f.app.get_menu_open());
+    assert!(menu(&f.app).get_open());
     f.key(Key::Escape);
-    assert!(!f.app.get_menu_open(), "the second Escape closes the menu");
+    assert!(!menu(&f.app).get_open(), "the second Escape closes the menu");
 }
 
 #[test]
@@ -385,7 +389,7 @@ fn hover_timer_opens_the_submenu_after_200ms() {
     let f = Fixture::new();
     f.set_categories(&["cat-a", "cat-b"]);
     f.open_row_menu();
-    f.app.set_menu_hover(1);
+    menu(&f.app).set_hover(1);
     f.advance(199);
     assert_eq!(f.sub(), 0, "the submenu only opens after the hover delay");
     f.advance(1);
@@ -398,7 +402,7 @@ fn submenu_closes_after_the_leave_delay_but_stays_while_focused_by_keyboard() {
     let f = Fixture::new();
     f.set_categories(&["cat-a", "cat-b"]);
     f.open_row_menu();
-    f.app.set_menu_active(11);
+    menu(&f.app).set_active(11);
     f.pump();
     f.key(Key::RightArrow);
     assert_eq!(f.sub(), 1);
@@ -442,9 +446,9 @@ fn queue_submenu_offers_removing_the_row_from_the_current_queue() {
     f.set_queues(&["queue-a"]);
     f.open_row_menu();
     // `open_row_menu` resets the row flags: the row can be removed from its queue.
-    f.app.set_menu_in_queue(true);
+    menu(&f.app).set_in_queue(true);
     f.pump();
-    f.app.set_menu_active(12);
+    menu(&f.app).set_active(12);
     f.pump();
     f.key(Key::RightArrow);
     assert_eq!(f.sub(), 2);
